@@ -15,7 +15,9 @@ COPY apps/cms apps/cms
 ENV NODE_ENV=production
 RUN pnpm --filter @nutremax/cms build
 
-FROM dependencies AS production-dependencies
+FROM base AS production-dependencies
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/cms/package.json apps/cms/package.json
 RUN pnpm install --prod --frozen-lockfile --filter @nutremax/cms...
 
 FROM node:22-alpine AS runner
