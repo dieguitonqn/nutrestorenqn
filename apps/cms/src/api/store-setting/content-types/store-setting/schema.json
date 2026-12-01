@@ -1,0 +1,20 @@
+{
+  "kind": "singleType",
+  "collectionName": "store_settings",
+  "info": {
+    "singularName": "store-setting",
+    "pluralName": "store-settings",
+    "displayName": "Configuración de la tienda",
+    "description": "Configuración de entrega y contacto usada por la tienda."
+  },
+  "options": {},
+  "pluginOptions": {},
+  "attributes": {
+    "whatsappNumber": { "type": "string" },
+    "deliveryEnabled": { "type": "boolean", "default": false },
+    "deliveryFee": { "type": "decimal", "min": 0, "default": 0 },
+    "deliveryArea": { "type": "string", "default": "Neuquén capital, zona centro" },
+    "lowStockThreshold": { "type": "integer", "min": 1, "default": 2 },
+    "bankTransferInstructions": { "type": "text" }
+  }
+}

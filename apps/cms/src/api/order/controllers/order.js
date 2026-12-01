@@ -1,0 +1,356 @@
+"use strict";
+
+const { factories } = require("@strapi/strapi");
+const { timingSafeEqual } = require("node:crypto");
+
+const ORDER_UID = "api::order.order";
+const PRODUCT_UID = "api::product.product";
+const SETTINGS_UID = "api::store-setting.store-setting";
+const activeTransitions = new Set();
+
+function isInternal(ctx) {
+  const expected = process.env.ORDERS_INTERNAL_SECRET || "";
+  const supplied = ctx.get("x-store-service-secret");
+  if (!expected || !supplied) return false;
+  const a = Buffer.from(expected);
+  const b = Buffer.from(supplied);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function requireInternal(ctx) {
+  if (!isInternal(ctx)) {
+    ctx.unauthorized("Unauthorized service request");
+    return false;
+  }
+  return true;
+}
+
+function normalizePhone(value) {
+  return String(value ?? "").replace(/[^\d+]/g, "");
+}
+
+function publicSettings(raw) {
+  return {
+    deliveryEnabled: raw?.deliveryEnabled === true,
+    deliveryFee: Math.max(0, Number(raw?.deliveryFee ?? 0)),
+    deliveryArea: String(raw?.deliveryArea ?? "Neuquén capital, zona centro"),
+    lowStockThreshold: Math.max(1, Number(raw?.lowStockThreshold ?? 2)),
+  };
+}
+
+async function getSettings(strapi) {
+  return strapi.documents(SETTINGS_UID).findFirst({});
+}
+
+async function findProduct(strapi, documentId, status = "published") {
+  return strapi.documents(PRODUCT_UID).findOne({
+    documentId,
+    status,
+    populate: { category: true, variants: true },
+  });
+}
+
+function assertCustomer(data) {
+  if (!data || typeof data !== "object") throw new Error("Datos del pedido inválidos");
+  const name = String(data.customerName ?? "").trim();
+  const phone = normalizePhone(data.customerPhone);
+  const fulfillment = data.fulfillment;
+  const address = String(data.deliveryAddress ?? "").trim();
+  if (name.length < 2 || name.length > 100) throw new Error("Revisá el nombre del comprador");
+  if (!/^\+?\d{8,15}$/.test(phone)) throw new Error("Revisá el teléfono del comprador");
+  if (!["pickup", "delivery"].includes(fulfillment)) throw new Error("Elegí retiro o entrega");
+  if (fulfillment === "delivery" && (address.length < 5 || address.length > 300)) {
+    throw new Error("La dirección de entrega no es válida");
+  }
+  return { name, phone, fulfillment, address };
+}
+
+async function currentItems(strapi, requested) {
+  if (!Array.isArray(requested) || requested.length < 1 || requested.length > 20) {
+    throw new Error("El carrito no tiene un formato válido");
+  }
+  const normalized = new Map();
+  for (const line of requested) {
+    const documentId = String(line?.productId ?? "");
+    const variantId = Number(line?.variantId);
+    const requestedVariantIndex = Number.isInteger(line?.variantIndex) && line.variantIndex >= 0
+      ? line.variantIndex
+      : null;
+    const requestedVariantName = typeof line?.variantName === "string" ? line.variantName.trim() : "";
+    const quantity = Number(line?.quantity);
+    if (!documentId || !Number.isInteger(variantId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 99) {
+      throw new Error("Hay un producto o una cantidad inválida en el carrito");
+    }
+    const key = requestedVariantIndex === null
+      ? `${documentId}:id:${variantId}`
+      : `${documentId}:index:${requestedVariantIndex}`;
+    const current = normalized.get(key);
+    const totalQuantity = (current?.quantity ?? 0) + quantity;
+    if (totalQuantity > 99) throw new Error("La cantidad de un producto supera el límite permitido");
+    normalized.set(key, { documentId, variantId, variantIndex: requestedVariantIndex, variantName: requestedVariantName, quantity: totalQuantity });
+  }
+  const result = [];
+  for (const { documentId, variantId, variantIndex: requestedIndex, variantName, quantity } of normalized.values()) {
+    const product = await findProduct(strapi, documentId);
+    const variants = product?.variants ?? [];
+    const indexedVariant = requestedIndex === null ? null : variants[requestedIndex];
+    const indexMatchesName = !variantName || String(indexedVariant?.name ?? "Unidad") === variantName;
+    let variantIndex = indexedVariant && indexedVariant.active !== false && indexMatchesName
+      ? requestedIndex
+      : -1;
+    if (variantIndex < 0 && variantName) {
+      const matches = variants
+        .map((entry, index) => ({ entry, index }))
+        .filter(({ entry }) => entry.active !== false && String(entry.name ?? "Unidad") === variantName);
+      if (matches.length === 1) variantIndex = matches[0].index;
+    }
+    if (variantIndex < 0) {
+      variantIndex = variants.findIndex((entry) => Number(entry.id) === variantId && entry.active !== false);
+    }
+    const variant = variantIndex >= 0 ? product.variants[variantIndex] : null;
+    if (!product || !variant) throw new Error("Un producto ya no está disponible. Actualizá el catálogo");
+    const stock = Number(variant.stock ?? 0);
+    if (stock < quantity) throw new Error(`No hay disponibilidad suficiente para ${product.title}`);
+    const price = Number(variant.price);
+    if (!Number.isFinite(price) || price < 0) throw new Error("El precio de un producto no es válido");
+    result.push({
+      productId: documentId,
+      variantId: Number(variant.id),
+      variantIndex,
+      variantSku: String(variant.sku ?? ""),
+      title: String(product.title),
+      variantName: String(variant.name ?? "Unidad"),
+      quantity,
+      unitPrice: price,
+      lineTotal: price * quantity,
+    });
+  }
+  return result;
+}
+
+async function setInventory(strapi, order, direction) {
+  const byProduct = new Map();
+  for (const item of order.items) {
+    if (!byProduct.has(item.productId)) byProduct.set(item.productId, []);
+    byProduct.get(item.productId).push(item);
+  }
+  const snapshots = [];
+  try {
+    for (const [documentId, items] of byProduct) {
+      const [publishedProduct, draftProduct] = await Promise.all([
+        findProduct(strapi, documentId, "published"),
+        findProduct(strapi, documentId, "draft"),
+      ]);
+      if (!publishedProduct || !draftProduct) throw new Error(`El producto ${items[0].title} ya no está publicado`);
+      const publishedVariants = publishedProduct.variants ?? [];
+      const variants = (draftProduct.variants ?? []).map((variant) => ({ ...variant }));
+      for (const item of items) {
+        // Orders created before variantIndex was added are resolved against the
+        // published component id, then mapped by position to the draft component.
+        let publishedIndex = Number.isInteger(item.variantIndex)
+          ? item.variantIndex
+          : publishedVariants.findIndex((entry) => Number(entry.id) === Number(item.variantId));
+        if (publishedIndex < 0) {
+          publishedIndex = publishedVariants.findIndex((entry) => String(entry.name ?? "Unidad") === item.variantName);
+        }
+        const publishedVariant = publishedVariants[publishedIndex];
+        const draftVariant = (item.variantSku
+          ? variants.find((entry) => String(entry.sku ?? "") === item.variantSku)
+          : null) ?? variants[publishedIndex];
+        const variant = draftVariant;
+        if (!publishedVariant || !variant) throw new Error(`La presentación ${item.variantName} ya no existe`);
+        const nextStock = Number(publishedVariant.stock ?? 0) + direction * Number(item.quantity);
+        if (nextStock < 0) throw new Error(`No hay stock suficiente para ${item.title} · ${item.variantName}`);
+        variant.stock = nextStock;
+      }
+      snapshots.push({ documentId, variants: draftProduct.variants ?? [] });
+      await strapi.documents(PRODUCT_UID).update({
+        documentId,
+        status: "published",
+        data: { variants },
+      });
+    }
+  } catch (error) {
+    for (const snapshot of snapshots.reverse()) {
+      await strapi.documents(PRODUCT_UID).update({
+        documentId: snapshot.documentId,
+        status: "published",
+        data: { variants: snapshot.variants },
+      }).catch(() => {});
+    }
+    throw error;
+  }
+}
+
+function historyEntry(status, note) {
+  return { status, at: new Date().toISOString(), note: note || "" };
+}
+
+module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
+  async internalSettings(ctx) {
+    if (!requireInternal(ctx)) return;
+    const raw = await getSettings(strapi);
+    ctx.body = {
+      ...publicSettings(raw),
+      whatsappNumber: String(raw?.whatsappNumber ?? ""),
+      bankTransferInstructions: String(raw?.bankTransferInstructions ?? ""),
+    };
+  },
+
+  async internalCreate(ctx) {
+    if (!requireInternal(ctx)) return;
+    try {
+      const body = ctx.request.body ?? {};
+      const customer = assertCustomer(body);
+      const key = String(body.idempotencyKey ?? "");
+      if (!/^[0-9a-f-]{36}$/i.test(key)) throw new Error("No pudimos validar este envío. Volvé a intentarlo");
+      const existing = await strapi.documents(ORDER_UID).findMany({ filters: { idempotencyKey: { $eq: key } }, limit: 1 });
+      if (existing.length) {
+        const duplicate = existing[0];
+        ctx.body = { data: { orderCode: duplicate.orderCode, status: duplicate.status, subtotal: duplicate.subtotal, deliveryFee: duplicate.deliveryFee, total: duplicate.total, items: duplicate.items }, duplicate: true };
+        return;
+      }
+      const settings = await getSettings(strapi);
+      const config = publicSettings(settings);
+      if (customer.fulfillment === "delivery" && !config.deliveryEnabled) throw new Error("La entrega no está disponible por el momento");
+      const items = await currentItems(strapi, body.items);
+      const subtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
+      const deliveryFee = customer.fulfillment === "delivery" ? config.deliveryFee : 0;
+      const orderCode = `NQN-${Date.now().toString(36).toUpperCase()}-${require("node:crypto").randomBytes(4).toString("hex").toUpperCase()}`;
+      const order = await strapi.documents(ORDER_UID).create({
+        data: {
+          orderCode,
+          idempotencyKey: key,
+          status: "pending",
+          customerName: customer.name,
+          customerPhone: customer.phone,
+          fulfillment: customer.fulfillment,
+          deliveryAddress: customer.fulfillment === "delivery" ? customer.address : null,
+          items,
+          subtotal,
+          deliveryFee,
+          total: subtotal + deliveryFee,
+          inventoryAdjusted: false,
+          refundStatus: "none",
+          statusHistory: [historyEntry("pending", "Pedido recibido desde la tienda")],
+        },
+      });
+      ctx.status = 201;
+      ctx.body = {
+        data: {
+          documentId: order.documentId,
+          orderCode: order.orderCode,
+          status: order.status,
+          subtotal: order.subtotal,
+          deliveryFee: order.deliveryFee,
+          total: order.total,
+          items: order.items,
+        },
+      };
+    } catch (error) {
+      ctx.badRequest(error.message || "No pudimos crear el pedido");
+    }
+  },
+
+  async internalGetWhatsApp(ctx) {
+    if (!requireInternal(ctx)) return;
+    const orderCode = String(ctx.params.orderCode ?? "");
+    const [order] = await strapi.documents(ORDER_UID).findMany({ filters: { orderCode: { $eq: orderCode } }, limit: 1 });
+    const settings = await getSettings(strapi);
+    if (!order || !settings?.whatsappNumber) return ctx.notFound("No encontramos el destino de WhatsApp para este pedido");
+    ctx.body = { whatsappNumber: String(settings.whatsappNumber), order };
+  },
+
+  async internalList(ctx) {
+    if (!requireInternal(ctx)) return;
+    const page = Math.max(1, Number(ctx.query.page ?? 1));
+    const pageSize = Math.min(50, Math.max(10, Number(ctx.query.pageSize ?? 25)));
+    const status = String(ctx.query.status ?? "");
+    const filters = status === "active"
+      ? { status: { $in: ["pending", "confirmed", "paid"] } }
+      : status && ["pending", "confirmed", "paid", "delivered", "cancelled"].includes(status)
+        ? { status: { $eq: status } }
+        : undefined;
+    const result = await strapi.documents(ORDER_UID).findMany({
+      filters,
+      sort: [status === "delivered" || status === "cancelled" ? "createdAt:desc" : "createdAt:asc"],
+      start: (page - 1) * pageSize,
+      limit: pageSize,
+    });
+    const count = await strapi.documents(ORDER_UID).count({ filters });
+    ctx.body = { data: result, meta: { page, pageSize, total: count } };
+  },
+
+  async internalTransition(ctx) {
+    if (!requireInternal(ctx)) return;
+    const { documentId } = ctx.params;
+    const { nextStatus, reason, refundCompleted, internalNotes, agreedDate } = ctx.request.body ?? {};
+    const inventoryLock = nextStatus === "confirmed" || nextStatus === "cancelled";
+    if (activeTransitions.has(documentId) || (inventoryLock && activeTransitions.has("__inventory__"))) {
+      ctx.status = 409;
+      ctx.body = { error: { message: "Este pedido ya se está actualizando. Esperá un momento y recargá." } };
+      return;
+    }
+    activeTransitions.add(documentId);
+    if (inventoryLock) activeTransitions.add("__inventory__");
+    try {
+      const order = await strapi.documents(ORDER_UID).findOne({ documentId });
+      if (!order) return ctx.notFound("No encontramos el pedido");
+      const current = order.status;
+      if (!nextStatus && (typeof internalNotes === "string" || agreedDate !== undefined)) {
+        const parsedDate = agreedDate === "" || agreedDate === null ? null : String(agreedDate);
+        if (parsedDate && !/^\d{4}-\d{2}-\d{2}$/.test(parsedDate)) throw new Error("La fecha acordada no es válida");
+        const noteParts = [];
+        if (typeof internalNotes === "string" && internalNotes.slice(0, 2000) !== (order.internalNotes ?? "")) noteParts.push("Se actualizaron las notas internas");
+        if (agreedDate !== undefined && parsedDate !== (order.agreedDate ?? null)) noteParts.push(`Fecha acordada: ${parsedDate || "sin fecha"}`);
+        const updatedNotes = await strapi.documents(ORDER_UID).update({
+          documentId,
+          data: {
+            ...(typeof internalNotes === "string" ? { internalNotes: internalNotes.slice(0, 2000) } : {}),
+            ...(agreedDate !== undefined ? { agreedDate: parsedDate } : {}),
+            statusHistory: noteParts.length ? [...(order.statusHistory ?? []), historyEntry(current, noteParts.join(" · "))] : order.statusHistory,
+          },
+        });
+        ctx.body = { data: updatedNotes };
+        return;
+      }
+      const allowed = {
+        pending: ["confirmed", "cancelled"],
+        confirmed: ["paid", "cancelled"],
+        paid: ["delivered", "cancelled"],
+        delivered: [],
+        cancelled: [],
+      };
+      if (!allowed[current]?.includes(nextStatus)) throw new Error("Ese cambio de estado no está permitido");
+      if (nextStatus === "cancelled" && String(reason ?? "").trim().length < 3) throw new Error("Indicá el motivo de cancelación");
+      if (current === "paid" && nextStatus === "cancelled" && refundCompleted !== true) {
+        throw new Error("Confirmá que ya resolviste manualmente la devolución del dinero");
+      }
+      const note = nextStatus === "cancelled" ? String(reason).trim() : String(internalNotes ?? "").trim();
+      const updated = await strapi.db.transaction(async () => {
+        if (nextStatus === "confirmed") await setInventory(strapi, order, -1);
+        if (nextStatus === "cancelled" && order.inventoryAdjusted) await setInventory(strapi, order, 1);
+        return strapi.documents(ORDER_UID).update({
+          documentId,
+          data: {
+            status: nextStatus,
+            inventoryAdjusted: nextStatus === "confirmed" ? true : nextStatus === "cancelled" ? false : order.inventoryAdjusted,
+            cancelReason: nextStatus === "cancelled" ? note : order.cancelReason,
+            refundStatus: current === "paid" && nextStatus === "cancelled" ? "completed" : order.refundStatus,
+            paidAt: nextStatus === "paid" ? new Date().toISOString() : order.paidAt,
+            deliveredAt: nextStatus === "delivered" ? new Date().toISOString() : order.deliveredAt,
+            refundAt: current === "paid" && nextStatus === "cancelled" ? new Date().toISOString() : order.refundAt,
+            internalNotes: nextStatus === "cancelled" ? order.internalNotes : note || order.internalNotes,
+            statusHistory: [...(order.statusHistory ?? []), historyEntry(nextStatus, note)],
+          },
+        });
+      });
+      ctx.body = { data: updated };
+    } catch (error) {
+      ctx.badRequest(error.message || "No pudimos actualizar el pedido");
+    } finally {
+      activeTransitions.delete(documentId);
+      if (inventoryLock) activeTransitions.delete("__inventory__");
+    }
+  },
+}));

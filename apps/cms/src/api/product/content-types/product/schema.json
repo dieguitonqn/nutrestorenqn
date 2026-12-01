@@ -1,0 +1,33 @@
+{
+  "kind": "collectionType",
+  "collectionName": "products",
+  "info": {
+    "singularName": "product",
+    "pluralName": "products",
+    "displayName": "Producto",
+    "description": "Producto publicado en la tienda Nutre Store NQN."
+  },
+  "options": { "draftAndPublish": true },
+  "pluginOptions": {},
+  "attributes": {
+    "title": { "type": "string", "required": true },
+    "slug": { "type": "uid", "targetField": "title", "required": true },
+    "shortDescription": { "type": "text", "required": true, "maxLength": 240 },
+    "description": { "type": "richtext" },
+    "image": { "type": "media", "multiple": false, "required": false, "allowedTypes": ["images"] },
+    "category": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::category.category",
+      "inversedBy": "products"
+    },
+    "variants": {
+      "type": "component",
+      "repeatable": true,
+      "component": "product.variant",
+      "required": true
+    },
+    "promotionLabel": { "type": "string" },
+    "sortOrder": { "type": "integer", "default": 0 }
+  }
+}

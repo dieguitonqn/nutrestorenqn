@@ -1,0 +1,103 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env.production}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env.production}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - private
+
+  cms:
+    image: ghcr.io/${GHCR_OWNER:?Set GHCR_OWNER in .env.production}/nutremax-cms:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 1337
+      PUBLIC_URL: ${STRAPI_PUBLIC_URL:-https://nutrestoreconfig.diarmodev.com}
+      IS_PROXIED: "true"
+      PROXY_IP_HEADER: X-Forwarded-For
+      MAX_IPS_COUNT: 1
+      FRONTEND_URL: ${FRONTEND_URL:-https://nutrestorenqn.diarmodev.com}
+      DATABASE_CLIENT: postgres
+      DATABASE_HOST: db
+      DATABASE_PORT: 5432
+      DATABASE_NAME: ${POSTGRES_DB:?Set POSTGRES_DB in .env.production}
+      DATABASE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.production}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
+      DATABASE_SSL: "false"
+      DATABASE_POOL_MIN: 0
+      APP_KEYS: ${APP_KEYS:?Set APP_KEYS in .env.production}
+      API_TOKEN_SALT: ${API_TOKEN_SALT:?Set API_TOKEN_SALT in .env.production}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:?Set ADMIN_JWT_SECRET in .env.production}
+      TRANSFER_TOKEN_SALT: ${TRANSFER_TOKEN_SALT:?Set TRANSFER_TOKEN_SALT in .env.production}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.production}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env.production}
+      ORDERS_INTERNAL_SECRET: ${ORDERS_INTERNAL_SECRET:?Set ORDERS_INTERNAL_SECRET in .env.production}
+    ports:
+      - "127.0.0.1:${CMS_PORT:-1337}:1337"
+    volumes:
+      - cms_uploads:/workspace/apps/cms/public/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:1337/_health').then(r => process.exit(r.status === 204 ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    networks:
+      - private
+
+  web:
+    image: ghcr.io/${GHCR_OWNER:?Set GHCR_OWNER in .env.production}/nutremax-storefront:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+      STRAPI_URL: http://cms:1337
+      STRAPI_PUBLIC_URL: ${STRAPI_PUBLIC_URL:-https://nutrestoreconfig.diarmodev.com}
+      STRAPI_API_TOKEN: ${STRAPI_API_TOKEN:-}
+      ORDERS_INTERNAL_SECRET: ${ORDERS_INTERNAL_SECRET:?Set ORDERS_INTERNAL_SECRET in .env.production}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?Set TURNSTILE_SECRET_KEY in .env.production}
+      TURNSTILE_ALLOWED_HOSTNAMES: ${TURNSTILE_ALLOWED_HOSTNAMES:-nutrestorenqn.diarmodev.com}
+      DASHBOARD_EMAIL: ${DASHBOARD_EMAIL:?Set DASHBOARD_EMAIL in .env.production}
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?Set DASHBOARD_PASSWORD in .env.production}
+      DASHBOARD_SESSION_SECRET: ${DASHBOARD_SESSION_SECRET:?Set DASHBOARD_SESSION_SECRET in .env.production}
+      LOG_DIR: /var/log/nutremax
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    volumes:
+      - storefront_logs:/var/log/nutremax
+    depends_on:
+      cms:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - private
+
+volumes:
+  postgres_data:
+  cms_uploads:
+  storefront_logs:
+
+networks:
+  private:
+    driver: bridge

@@ -1,0 +1,14 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+node_modules
+**/node_modules
+**/.next
+**/dist
+**/build
+**/.cache
+**/.tmp
+postgres-data
+MEMORIA_PROYECTO.md

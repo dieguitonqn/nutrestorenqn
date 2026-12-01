@@ -1,0 +1,16 @@
+{
+  "name": "nutre-store-nqn",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.33.2",
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "scripts": {
+    "dev": "docker compose up --build",
+    "dev:web": "pnpm --filter @nutremax/storefront dev",
+    "dev:cms": "pnpm --filter @nutremax/cms develop",
+    "build:web": "pnpm --filter @nutremax/storefront build",
+    "build:cms": "pnpm --filter @nutremax/cms build"
+  }
+}
