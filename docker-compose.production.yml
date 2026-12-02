@@ -45,7 +45,7 @@ services:
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env.production}
       ORDERS_INTERNAL_SECRET: ${ORDERS_INTERNAL_SECRET:?Set ORDERS_INTERNAL_SECRET in .env.production}
     ports:
-      - "127.0.0.1:${CMS_PORT:-1337}:1337"
+      - "127.0.0.1:${CMS_PORT:-5005}:1337"
     volumes:
       - cms_uploads:/workspace/apps/cms/public/uploads
     depends_on:
@@ -78,7 +78,7 @@ services:
       DASHBOARD_SESSION_SECRET: ${DASHBOARD_SESSION_SECRET:?Set DASHBOARD_SESSION_SECRET in .env.production}
       LOG_DIR: /var/log/nutremax
     ports:
-      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+      - "127.0.0.1:${WEB_PORT:-5004}:3000"
     volumes:
       - storefront_logs:/var/log/nutremax
     depends_on:

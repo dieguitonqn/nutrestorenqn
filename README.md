@@ -28,7 +28,7 @@ El workflow `.github/workflows/publish-images.yml` construye las imágenes de pr
 
 Antes del primer build, definir la variable de Actions `NEXT_PUBLIC_TURNSTILE_SITE_KEY` con la clave pública del widget de producción. Es una variable pública que Next.js incorpora durante el build. La clave secreta de Turnstile se configura solo en el VPS.
 
-En el VPS, crear `.env.production` a partir de `.env.production.example`, completar los secretos, y poner el propietario de GitHub en minúsculas en `GHCR_OWNER`. El usuario de Docker debe tener acceso de lectura a los paquetes GHCR privados. El proxy inverso del VPS debe enviar `nutrestorenqn.diarmodev.com` a `http://127.0.0.1:3000` y `nutrestoreconfig.diarmodev.com` a `http://127.0.0.1:1337`; el proxy gestiona HTTPS y los certificados. Los puertos de la base de datos no se publican.
+En el VPS, crear `.env.production` a partir de `.env.production.example`, completar los secretos, y poner el propietario de GitHub en minúsculas en `GHCR_OWNER`. El usuario de Docker debe tener acceso de lectura a los paquetes GHCR privados. El proxy inverso de Nginx debe enviar `nutrestorenqn.diarmodev.com` a `http://127.0.0.1:5004` y `nutrestoreconfig.diarmodev.com` a `http://127.0.0.1:5005`; el proxy gestiona HTTPS y los certificados. Los puertos de la base de datos no se publican.
 
 ```sh
 docker compose --env-file .env.production -f docker-compose.production.yml pull
