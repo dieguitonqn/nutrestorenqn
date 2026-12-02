@@ -28,7 +28,7 @@ El workflow `.github/workflows/publish-images.yml` construye las imágenes de pr
 
 Antes del primer build, definir la variable de Actions `NEXT_PUBLIC_TURNSTILE_SITE_KEY` con la clave pública del widget de producción. Es una variable pública que Next.js incorpora durante el build. La clave secreta de Turnstile se configura solo en el VPS.
 
-En el VPS, crear `.env.production` a partir de `.env.production.example`, completar los secretos, y poner el propietario de GitHub en minúsculas en `GHCR_OWNER`. El usuario de Docker debe tener acceso de lectura a los paquetes GHCR privados. El proxy inverso de Nginx debe enviar `nutrestorenqn.diarmodev.com` a `http://127.0.0.1:5004` y `nutrestoreconfig.diarmodev.com` a `http://127.0.0.1:5005`; el proxy gestiona HTTPS y los certificados. Los puertos de la base de datos no se publican.
+En el VPS, crear `.env.production` a partir de `.env.production.example`, completar los secretos, y poner el propietario de GitHub en minúsculas en `GHCR_OWNER`. El usuario de Docker debe tener acceso de lectura a los paquetes GHCR privados. El proxy inverso de Nginx debe enviar `nutrestorenqn.diarmodev.com` a `http://127.0.0.1:5005` y `nutrestoreconfig.diarmodev.com` a `http://127.0.0.1:5006`; el proxy gestiona HTTPS y los certificados. Los puertos de la base de datos no se publican.
 
 ```sh
 docker compose --env-file .env.production -f docker-compose.production.yml pull
@@ -51,6 +51,8 @@ La auditoría HTTP registra accesos y resultados, no una copia de cada valor ant
 ## Estado del código
 
 La tienda ahora incluye creación de pedidos pendientes con validación de Turnstile en servidor, precios y stock recalculados en Strapi, protección de doble envío y redirección manual a WhatsApp. El panel privado incluye lista paginada por estados, detalle del pedido, notas internas, historial, contacto al comprador, confirmación con ajuste de stock, registro manual del pago y entrega, cancelación con motivo y CSV de la vista filtrada.
+
+Al marcar una transferencia como recibida, el sistema emite un comprobante PDF con el nombre del cliente, el pedido, los productos y el total pagado. El PDF queda guardado en el volumen persistente de archivos subidos de Strapi y el panel permite abrirlo o compartir un enlace por WhatsApp al teléfono indicado en el pedido. Es una constancia interna de pago, no una factura fiscal.
 
 Quedan para los siguientes bloques del dashboard: resumen mensual y tendencias, filtros detallados por columna, edición de pedidos antes del pago y los flujos separados de reintegro, devolución y cambio de productos. El resumen de WhatsApp requiere que se configure el número en Strapi. Los pedidos no reservan stock hasta que se confirman desde el panel.
 
