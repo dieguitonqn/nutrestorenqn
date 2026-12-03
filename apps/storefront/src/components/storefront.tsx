@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Image from "next/image";
 import Script from "next/script";
+import ProductDetails from "@/components/product-details";
 import type { ProductVariant, StoreProduct } from "@/lib/catalog";
 
 type CartLine = { productId: string; variantId: number; quantity: number };
@@ -55,6 +56,7 @@ export default function Storefront({ products }: { products: StoreProduct[] }) {
   const [settings, setSettings] = useState<StoreSettings>({ deliveryEnabled: false, deliveryFee: 0, deliveryArea: "Neuquén capital, zona centro" });
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [createdOrder, setCreatedOrder] = useState<CreatedOrder | null>(null);
+  const [detailProduct, setDetailProduct] = useState<StoreProduct | null>(null);
 
   useEffect(() => {
     fetch("/api/store-settings", { cache: "no-store" }).then((response) => response.json()).then((value) => setSettings(value)).catch(() => {});
@@ -253,6 +255,7 @@ export default function Storefront({ products }: { products: StoreProduct[] }) {
               return (
                 <article key={product.documentId} className={`product-card${soldOut ? " sold-out" : ""}`} style={{ "--card-index": index } as React.CSSProperties}>
                   <div className="product-visual">
+                    <button type="button" className="product-details-trigger" onClick={() => setDetailProduct(product)} aria-label={`Ver descripción de ${product.title}`} aria-haspopup="dialog"><span>Ver detalle ↗</span></button>
                     <span className="product-category">{product.category?.name ?? "Nutremax"}</span>
                     {product.imageUrl ? <img className="product-photo" src={product.imageUrl} alt={product.title} loading="lazy" /> : <div className="product-art" aria-hidden="true"><div className="art-ring" /><div className="art-pack"><span>NM</span><b>{product.title.split(" ")[0]}</b><i /></div></div>}
                     <span className={`availability ${soldOut ? "unavailable" : selected?.scarce ? "low" : "available"}`}><i />{soldOut ? "Agotado" : selected?.scarce ? "Quedan pocas" : "Disponible"}</span>
@@ -297,6 +300,7 @@ export default function Storefront({ products }: { products: StoreProduct[] }) {
         </div>
       </footer>
 
+      {detailProduct && <ProductDetails product={detailProduct} onClose={() => setDetailProduct(null)} />}
       {cartOpen && <div className="overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setCartOpen(false); }}>
         <aside className="cart-drawer" aria-label="Carrito de compras">
           <div className="drawer-head"><div><span className="eyebrow muted">Tu selección</span><h2>Mi carrito <small>({itemCount})</small></h2></div><button className="icon-button" onClick={() => setCartOpen(false)} aria-label="Cerrar carrito">×</button></div>

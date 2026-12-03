@@ -18,6 +18,7 @@ export type StoreProduct = {
   title: string;
   slug: string;
   shortDescription: string;
+  description: string;
   imageUrl: string | null;
   category: ProductCategory | null;
   variants: ProductVariant[];
@@ -85,6 +86,7 @@ export async function getProducts(): Promise<StoreProduct[]> {
         title: String(item.title ?? "Producto"),
         slug: String(item.slug ?? ""),
         shortDescription: String(item.shortDescription ?? ""),
+        description: typeof item.description === "string" ? item.description : "",
         imageUrl,
         category: relation<ProductCategory>(item.category),
         variants: Array.isArray(item.variants)
