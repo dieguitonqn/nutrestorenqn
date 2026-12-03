@@ -6,8 +6,8 @@ export const metadata: Metadata = {
   description:
     "Productos Nutremax en Neuquén capital. Consultá el catálogo y coordiná tu pedido por WhatsApp.",
   icons: {
-    icon: "/nutre-store-nqn-favicon.svg?v=2",
-    shortcut: "/nutre-store-nqn-favicon.svg?v=2",
+    icon: "/nutre-store-nqn-favicon.svg?v=5",
+    shortcut: "/nutre-store-nqn-favicon.svg?v=5",
   },
 };
 

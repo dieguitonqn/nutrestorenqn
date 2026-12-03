@@ -317,9 +317,9 @@ function CartIcon() { return <svg width="20" height="20" viewBox="0 0 24 24" fil
 
 function StoreMark({ className }: { className: string }) {
   return <svg className={className} viewBox="0 0 48 48" fill="none" aria-hidden="true">
-    <rect x="2" y="2" width="44" height="44" rx="15" fill="#171D19" stroke="#344139" strokeWidth="1.5" />
-    <path d="M9 33 19 15l7 12 5-8 8 14H9Z" stroke="#F5F7F4" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-    <path d="m25 24-5 8h6l-3 8 10-12h-6l3-4h-5Z" fill="#F18A00" />
+    <rect width="48" height="48" rx="12" fill="#141917" />
+    <path d="M5 37 12 28 18 17 21 11 26 9 29 15 34 27 43 37H5Z" fill="#F18A00" />
+    <path d="m14.2 24 3.8-7 3-6 5-2 3 6 3.5 8.4-4.5-2.4-3 4-3-6-7.8 5Z" fill="#F2F5F1" />
   </svg>;
 }
 function SearchIcon() { return <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" strokeWidth="1.7"/><path d="m16 16 4.5 4.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg>; }
