@@ -284,6 +284,50 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
     ctx.body = { data: result, meta: { page, pageSize, total: count } };
   },
 
+  async internalIssueReceipt(ctx) {
+    if (!requireInternal(ctx)) return;
+    const { documentId } = ctx.params;
+    if (activeTransitions.has(documentId)) {
+      ctx.status = 409;
+      ctx.body = { error: { message: "El pedido ya se está actualizando. Esperá un momento." } };
+      return;
+    }
+    activeTransitions.add(documentId);
+    let generatedPath = "";
+    try {
+      const order = await strapi.documents(ORDER_UID).findOne({ documentId });
+      if (!order) return ctx.notFound("No encontramos el pedido");
+      if (!["paid", "delivered"].includes(order.status) || !order.paidAt) {
+        throw new Error("Primero marcá la transferencia como recibida para emitir el comprobante");
+      }
+      if (order.receiptToken) {
+        await generateTransferReceipt(order, order, { replace: true });
+        ctx.body = { data: order };
+        return;
+      }
+      const receipt = {
+        receiptNumber: `REC-${order.orderCode}`,
+        receiptToken: randomBytes(32).toString("hex"),
+        receiptIssuedAt: new Date().toISOString(),
+      };
+      const filename = await generateTransferReceipt(order, receipt);
+      generatedPath = path.join(process.cwd(), "public", "uploads", "receipts", filename);
+      const updated = await strapi.documents(ORDER_UID).update({
+        documentId,
+        data: {
+          ...receipt,
+          statusHistory: [...(order.statusHistory ?? []), historyEntry(order.status, `Comprobante ${receipt.receiptNumber} emitido`)],
+        },
+      });
+      ctx.body = { data: updated };
+    } catch (error) {
+      if (generatedPath) await fs.rm(generatedPath, { force: true }).catch(() => {});
+      ctx.badRequest(error.message || "No pudimos emitir el comprobante");
+    } finally {
+      activeTransitions.delete(documentId);
+    }
+  },
+
   async internalTransition(ctx) {
     if (!requireInternal(ctx)) return;
     const { documentId } = ctx.params;

@@ -2,143 +2,144 @@
 
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { randomUUID } = require("node:crypto");
+const PDFDocument = require("pdfkit");
 
-const PAGE_WIDTH = 595.28;
-const PAGE_HEIGHT = 841.89;
-const LEFT = 54;
-const RIGHT = 541;
+const ORANGE = "#F18A00";
+const INK = "#17211C";
+const MUTED = "#647068";
+const LEFT = 44;
+const WIDTH = 507.28;
+const money = (value) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", minimumFractionDigits: 2 }).format(Number(value ?? 0));
+const date = (value) => new Intl.DateTimeFormat("es-AR", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(value));
 
-function currency(value) {
-  return new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 }).format(Number(value ?? 0));
-}
-
-function winAnsiHex(value) {
-  const replacements = { "—": "-", "–": "-", "×": "x", "•": "-", "’": "'", "‘": "'", "“": '"', "”": '"' };
-  const bytes = [];
-  for (const character of String(value ?? "")) {
-    const normalized = replacements[character] ?? character;
-    const code = normalized.codePointAt(0);
-    bytes.push((code <= 255 ? code : 63).toString(16).padStart(2, "0"));
-  }
-  return bytes.join("").toUpperCase();
-}
-
-function addWrapped(rows, value, options = {}) {
-  const text = String(value ?? "").replace(/\s+/g, " ").trim();
-  const size = options.size ?? 10;
-  const maxChars = Math.max(28, Math.floor(480 / (size * 0.54)));
-  const words = text.split(" ");
-  let current = "";
-  for (const word of words) {
-    if (current && current.length + word.length + 1 > maxChars) {
-      rows.push({ text: current, size, bold: options.bold === true, gapAfter: 0 });
-      current = word;
-    } else {
-      current = current ? `${current} ${word}` : word;
-    }
-  }
-  if (current) rows.push({ text: current, size, bold: options.bold === true, gapAfter: options.gapAfter ?? 5 });
-}
-
-function receiptRows(order, receipt) {
-  const rows = [];
-  addWrapped(rows, "NUTREMAX · NEUQUÉN", { size: 21, bold: true, gapAfter: 10 });
-  addWrapped(rows, "COMPROBANTE DE PAGO", { size: 14, bold: true, gapAfter: 12 });
-  addWrapped(rows, `Comprobante: ${receipt.receiptNumber}`, { size: 10 });
-  addWrapped(rows, `Pedido: ${order.orderCode}`, { size: 10 });
-  const issuedAt = new Intl.DateTimeFormat("es-AR", {
-    dateStyle: "long",
-    timeStyle: "short",
-    timeZone: "America/Argentina/Buenos_Aires",
-  }).format(new Date(receipt.receiptIssuedAt));
-  addWrapped(rows, `Fecha de emisión: ${issuedAt}`, { size: 10, gapAfter: 12 });
-  rows.push({ rule: true, gapAfter: 12 });
-  addWrapped(rows, `Cliente: ${order.customerName}`, { size: 11, bold: true });
-  addWrapped(rows, "Medio de pago: Transferencia bancaria", { size: 10 });
-  addWrapped(rows, `Pago confirmado: ${issuedAt}`, { size: 10, gapAfter: 12 });
-  rows.push({ rule: true, gapAfter: 10 });
-  addWrapped(rows, "DETALLE DE LA COMPRA", { size: 11, bold: true, gapAfter: 8 });
-
-  for (const item of order.items ?? []) {
-    addWrapped(rows, `${item.title} · ${item.variantName} · cantidad ${item.quantity}`, { size: 10, bold: true, gapAfter: 2 });
-    addWrapped(rows, `${currency(item.unitPrice)} c/u     Importe: ${currency(item.lineTotal)}`, { size: 9, gapAfter: 7 });
-  }
-
-  rows.push({ rule: true, gapAfter: 8 });
-  addWrapped(rows, `Subtotal: ${currency(order.subtotal)}`, { size: 10 });
-  if (Number(order.deliveryFee) > 0) addWrapped(rows, `Entrega: ${currency(order.deliveryFee)}`, { size: 10 });
-  addWrapped(rows, `TOTAL PAGADO: ${currency(order.total)}`, { size: 14, bold: true, gapAfter: 12 });
-  addWrapped(rows, `Modalidad: ${order.fulfillment === "delivery" ? "Entrega" : "Retiro"}`, { size: 10 });
-  if (order.fulfillment === "delivery" && order.deliveryAddress) {
-    addWrapped(rows, `Dirección de entrega: ${order.deliveryAddress}`, { size: 10 });
-  }
-  rows.push({ rule: true, gapAfter: 10 });
-  addWrapped(rows, "Constancia de pago emitida por Nutremax. Este documento no reemplaza una factura o comprobante fiscal.", { size: 8, gapAfter: 0 });
-  return rows;
-}
-
-function buildPdf(rows) {
-  const pages = [];
-  let page = [];
-  let y = PAGE_HEIGHT - 54;
-  for (const row of rows) {
-    const height = row.rule ? 1 : row.size * 1.45;
-    const gap = row.gapAfter ?? 0;
-    if (y - height - gap < 58 && page.length) {
-      pages.push(page);
-      page = [];
-      y = PAGE_HEIGHT - 54;
-    }
-    page.push({ ...row, y });
-    y -= height + gap;
-  }
-  if (page.length) pages.push(page);
-
-  const objects = [];
-  objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
-  objects[3] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
-  objects[4] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
-  const pageIds = [];
-  pages.forEach((pageRows, index) => {
-    const pageId = 5 + index * 2;
-    const contentId = pageId + 1;
-    pageIds.push(`${pageId} 0 R`);
-    let content = "BT /F1 8 Tf 54 34 Td <4E757472656D6178202D204E65757175E96E> Tj ET\n";
-    for (const row of pageRows) {
-      if (row.rule) {
-        content += `0.6 w ${LEFT} ${row.y.toFixed(2)} m ${RIGHT} ${row.y.toFixed(2)} l S\n`;
-      } else {
-        const font = row.bold ? "F2" : "F1";
-        content += `BT /${font} ${row.size} Tf ${LEFT} ${row.y.toFixed(2)} Td <${winAnsiHex(row.text)}> Tj ET\n`;
+function buildTransferReceipt(order, receipt) {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: "A4", margin: LEFT, bufferPages: true, info: { Title: `Comprobante ${receipt.receiptNumber}`, Author: "Nutre Store NQN" } });
+    const chunks = [];
+    doc.on("data", (chunk) => chunks.push(chunk));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+    let y;
+    const text = (value, x, top, width, size = 10, bold = false, color = INK, align = "left") => {
+      doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(size).fillColor(color).text(String(value ?? ""), x, top, { width, align, lineGap: 3 });
+    };
+    const rule = (top) => doc.moveTo(LEFT, top).lineTo(LEFT + WIDTH, top).lineWidth(.5).strokeColor("#DEE3DF").stroke();
+    const header = () => {
+      doc.rect(0, 0, doc.page.width, 112).fill(INK);
+      // Same Lanín silhouette as the storefront, drawn as vectors for sharp printing.
+      doc.save().translate(LEFT, 30).scale(1.15);
+      doc.roundedRect(0, 0, 48, 48, 12).fill("#141917");
+      doc.path("M5 37 12 28 18 17 21 11 26 9 29 15 34 27 43 37H5Z").fill(ORANGE);
+      doc.path("m14.2 24 3.8-7 3-6 5-2 3 6 3.5 8.4-4.5-2.4-3 4-3-6-7.8 5Z").fill("#F2F5F1");
+      doc.restore();
+      text("Nutre Store", 111, 39, 190, 22, true, "#FFFFFF");
+      text("NQN · Nutremax en Neuquén", 112, 68, 190, 9, false, "#D0D9D2");
+      text("COMPROBANTE DE PAGO", 322, 38, 229, 11, true, ORANGE, "right");
+      text(receipt.receiptNumber, 322, 60, 229, 9, false, "#FFFFFF", "right");
+      doc.rect(0, 112, doc.page.width, 3).fill(ORANGE);
+      y = 139;
+    };
+    const ensure = (height) => {
+      if (y + height > doc.page.height - 90) {
+        doc.addPage();
+        header();
+        return true;
       }
-    }
-    objects[pageId] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentId} 0 R >>`;
-    objects[contentId] = `<< /Length ${Buffer.byteLength(content, "ascii")} >>\nstream\n${content}endstream`;
-  });
-  objects[2] = `<< /Type /Pages /Kids [${pageIds.join(" ")}] /Count ${pages.length} >>`;
+      return false;
+    };
+    const line = (value, bold = false) => {
+      doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(10);
+      const height = doc.heightOfString(String(value), { width: WIDTH, lineGap: 3 });
+      ensure(height + 9);
+      text(value, LEFT, y, WIDTH, 10, bold);
+      y += height + 9;
+    };
+    const tableHeader = () => {
+      doc.rect(LEFT, y, WIDTH, 28).fill("#F0F3F0");
+      text("PRODUCTO / PRESENTACIÓN", LEFT + 10, y + 9, 233, 8, true, MUTED);
+      text("CANT.", 288, y + 9, 38, 8, true, MUTED, "right");
+      text("PRECIO UNIT.", 334, y + 9, 90, 8, true, MUTED, "right");
+      text("IMPORTE", 434, y + 9, 107, 8, true, MUTED, "right");
+      y += 38;
+    };
 
-  const chunks = [Buffer.from("%PDF-1.4\n%Nutremax receipt\n", "ascii")];
-  const offsets = [0];
-  for (let id = 1; id < objects.length; id++) {
-    if (!objects[id]) continue;
-    offsets[id] = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-    chunks.push(Buffer.from(`${id} 0 obj\n${objects[id]}\nendobj\n`, "ascii"));
-  }
-  const xrefOffset = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-  let xref = `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
-  for (let id = 1; id < objects.length; id++) {
-    xref += offsets[id] === undefined ? "0000000000 00000 f \n" : `${String(offsets[id]).padStart(10, "0")} 00000 n \n`;
-  }
-  chunks.push(Buffer.from(`${xref}trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`, "ascii"));
-  return Buffer.concat(chunks);
+    header();
+    text("TRANSFERENCIA RECIBIDA", LEFT, y, WIDTH, 10, true, "#3D7452");
+    y += 27;
+    line(`Pedido: ${order.orderCode}`, true);
+    line(`Fecha del pedido: ${date(order.createdAt)}`);
+    line(`Pago confirmado: ${date(order.paidAt || receipt.receiptIssuedAt)}`);
+    line(`Emisión del comprobante: ${date(receipt.receiptIssuedAt)}`);
+    y += 6;
+    rule(y); y += 18;
+    line(`Cliente: ${order.customerName}`, true);
+    line(`Teléfono: ${order.customerPhone}`);
+    line(`Modalidad: ${order.fulfillment === "delivery" ? "Entrega a domicilio" : "Retiro"}`);
+    if (order.fulfillment === "delivery" && order.deliveryAddress) line(`Dirección: ${order.deliveryAddress}`);
+    y += 12;
+    ensure(100);
+    tableHeader();
+    for (const item of order.items ?? []) {
+      doc.font("Helvetica-Bold").fontSize(10);
+      const titleHeight = doc.heightOfString(String(item.title), { width: 228, lineGap: 3 });
+      doc.font("Helvetica").fontSize(9);
+      const variantHeight = doc.heightOfString(String(item.variantName), { width: 228, lineGap: 3 });
+      const height = Math.max(43, titleHeight + variantHeight + 18);
+      if (ensure(height + 38)) tableHeader();
+      text(item.title, LEFT + 10, y, 228, 10, true);
+      text(item.variantName, LEFT + 10, y + titleHeight + 3, 228, 9, false, MUTED);
+      text(item.quantity, 288, y + 2, 38, 10, false, INK, "right");
+      text(money(item.unitPrice), 334, y + 2, 90, 10, false, INK, "right");
+      text(money(item.lineTotal), 434, y + 2, 107, 10, true, INK, "right");
+      y += height;
+      rule(y - 9);
+    }
+    ensure(170);
+    y += 8;
+    text("Subtotal", 300, y, 100, 10, false, MUTED);
+    text(money(order.subtotal), 410, y, 131, 10, false, INK, "right");
+    y += 25;
+    text("Entrega", 300, y, 100, 10, false, MUTED);
+    text(money(order.deliveryFee), 410, y, 131, 10, false, INK, "right");
+    y += 28;
+    doc.roundedRect(LEFT, y, WIDTH, 48, 7).fill(INK);
+    text("TOTAL PAGADO", LEFT + 14, y + 18, 220, 11, true, "#FFFFFF");
+    text(money(order.total), 300, y + 14, 237, 18, true, ORANGE, "right");
+    y += 68;
+    text("¡Gracias por elegir Nutre Store NQN!", LEFT, y, WIDTH, 11, true);
+    y += 23;
+    text("Constancia de pago por transferencia. Este documento no reemplaza una factura fiscal.", LEFT, y, WIDTH, 8, false, MUTED);
+
+    const range = doc.bufferedPageRange();
+    for (let index = range.start; index < range.start + range.count; index++) {
+      doc.switchToPage(index);
+      rule(doc.page.height - 72);
+      text("Nutre Store NQN · Neuquén", LEFT, doc.page.height - 58, 330, 8, false, MUTED);
+      text(`${index + 1} / ${range.count}`, 460, doc.page.height - 58, 91, 8, false, MUTED, "right");
+    }
+    doc.end();
+  });
 }
 
-async function generateTransferReceipt(order, receipt) {
+async function generateTransferReceipt(order, receipt, { replace = false } = {}) {
   const directory = path.join(process.cwd(), "public", "uploads", "receipts");
   const filename = `receipt-${receipt.receiptToken}.pdf`;
+  const pdf = await buildTransferReceipt(order, receipt);
   await fs.mkdir(directory, { recursive: true });
-  await fs.writeFile(path.join(directory, filename), buildPdf(receiptRows(order, receipt)), { flag: "wx", mode: 0o644 });
+  const destination = path.join(directory, filename);
+  if (replace) {
+    const temporary = path.join(directory, `.receipt-${randomUUID()}.tmp`);
+    try {
+      await fs.writeFile(temporary, pdf, { flag: "wx", mode: 0o644 });
+      await fs.rename(temporary, destination);
+    } finally {
+      await fs.rm(temporary, { force: true });
+    }
+  } else {
+    await fs.writeFile(destination, pdf, { flag: "wx", mode: 0o644 });
+  }
   return filename;
 }
 
-module.exports = { generateTransferReceipt };
+module.exports = { generateTransferReceipt, buildTransferReceipt };

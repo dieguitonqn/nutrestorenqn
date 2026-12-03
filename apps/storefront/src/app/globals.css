@@ -75,3 +75,7 @@
 @media(max-width:720px){.hero-logo-mark{width:124px;height:124px}.hero-logo-lockup{gap:10px}}
 .receipt-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;border:1px solid #405532;border-radius:10px;background:#182018;margin-top:18px;padding:14px}.receipt-actions h3,.receipt-actions small{grid-column:1/-1}.receipt-actions h3{font:700 12px var(--font-display);margin:0;color:#d3eaa3}.receipt-actions .secondary-button{display:flex;justify-content:center;align-items:center;text-decoration:none;text-align:center;margin:0;font-size:9px}.receipt-actions small{color:#98a49b;font-size:9px;line-height:1.5}
 @media(max-width:520px){.receipt-actions{grid-template-columns:1fr}}
+.receipt-actions .receipt-download{border-color:var(--accent);background:var(--accent);color:#251300;font-weight:800;cursor:pointer}
+.receipt-actions button:disabled{opacity:.5;cursor:wait}
+.table-receipt-link{display:block;margin-top:10px;color:var(--accent);font-size:10px;white-space:nowrap;text-underline-offset:3px}
+.order-modal-body>.receipt-actions{margin-top:0;margin-bottom:20px}
