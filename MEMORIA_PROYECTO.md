@@ -141,3 +141,17 @@ Astro y Vue/Nuxt quedan fuera de la decisión inicial; se podrán reevaluar si c
 8. Cargar fotos, textos y productos reales.
 9. Definir vencimiento o revisión manual de pedidos pendientes abandonados/no enviados por WhatsApp.
 10. Acordar el texto final de WhatsApp. Evitar incluir la dirección completa si el número de pedido permite consultarla en el panel privado.
+
+
+## Actualización acordada e implementada — 4 de diciembre de 2026
+
+Esta actualización reemplaza el requisito de escribir por WhatsApp para coordinar y amplía la confirmación de pedidos:
+
+- El pedido pendiente avisa por correo al titular si el SMTP está configurado y habilitado. WhatsApp queda como opción del cliente para acelerar la coordinación; el titular puede iniciar el contacto usando el teléfono guardado.
+- Se agregan los contenidos únicos **Datos bancarios del vendedor** y **Configuración del correo** en Strapi. El primero contiene los datos propios para recibir transferencias y el segundo host/relay, puerto, usuario, contraseña cifrada, modo SSL/TLS, remitente y destinatario de los avisos.
+- El dashboard permite descuentos porcentuales o precio final por unidad, por renglón, antes de registrar el pago. Conserva el precio original y el historial de cambios; el servidor calcula todos los importes en centavos.
+- Al confirmar, se valida la cuenta del vendedor, se ajusta el stock y se emite la confirmación de venta PDF con resumen, precios finales, entrega, total y datos bancarios del vendedor. Los datos usados se guardan como copia histórica. Los ajustes posteriores emiten versiones nuevas sin borrar archivos anteriores.
+- Al verificar la acreditación y marcar pagado, se conserva la emisión del recibo de pago actual usando el precio final acordado.
+- Los avisos SMTP fallidos se reintentan con una cola persistida; el pedido permanece guardado y el panel ofrece reintento manual.
+
+Los detalles de configuración, despliegue y límites operativos están en README.md.

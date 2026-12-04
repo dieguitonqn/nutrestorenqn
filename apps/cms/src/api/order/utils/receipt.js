@@ -13,9 +13,10 @@ const WIDTH = 507.28;
 const money = (value) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", minimumFractionDigits: 2 }).format(Number(value ?? 0));
 const date = (value) => new Intl.DateTimeFormat("es-AR", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(value));
 
-function buildTransferReceipt(order, receipt) {
+function buildDocument(order, receipt, bank = null) {
+  const confirmation = bank !== null;
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: "A4", margin: LEFT, bufferPages: true, info: { Title: `Comprobante ${receipt.receiptNumber}`, Author: "Nutre Store NQN" } });
+    const doc = new PDFDocument({ size: "A4", margin: LEFT, bufferPages: true, info: { Title: `${confirmation ? "Confirmación de venta" : "Comprobante"} ${receipt.receiptNumber}`, Author: "Nutre Store NQN" } });
     const chunks = [];
     doc.on("data", (chunk) => chunks.push(chunk));
     doc.on("end", () => resolve(Buffer.concat(chunks)));
@@ -35,7 +36,7 @@ function buildTransferReceipt(order, receipt) {
       doc.restore();
       text("Nutre Store", 111, 39, 190, 22, true, "#FFFFFF");
       text("NQN · Nutremax en Neuquén", 112, 68, 190, 9, false, "#D0D9D2");
-      text("COMPROBANTE DE PAGO", 322, 38, 229, 11, true, ORANGE, "right");
+      text(confirmation ? "CONFIRMACIÓN DE VENTA" : "COMPROBANTE DE PAGO", 322, 38, 229, 11, true, ORANGE, "right");
       text(receipt.receiptNumber, 322, 60, 229, 9, false, "#FFFFFF", "right");
       doc.rect(0, 112, doc.page.width, 3).fill(ORANGE);
       y = 139;
@@ -65,12 +66,12 @@ function buildTransferReceipt(order, receipt) {
     };
 
     header();
-    text("TRANSFERENCIA RECIBIDA", LEFT, y, WIDTH, 10, true, "#3D7452");
+    text(confirmation ? "PEDIDO CONFIRMADO - PAGO PENDIENTE" : "TRANSFERENCIA RECIBIDA", LEFT, y, WIDTH, 10, true, confirmation ? ORANGE : "#3D7452");
     y += 27;
     line(`Pedido: ${order.orderCode}`, true);
     line(`Fecha del pedido: ${date(order.createdAt)}`);
-    line(`Pago confirmado: ${date(order.paidAt || receipt.receiptIssuedAt)}`);
-    line(`Emisión del comprobante: ${date(receipt.receiptIssuedAt)}`);
+    if (!confirmation) line(`Pago confirmado: ${date(order.paidAt || receipt.receiptIssuedAt)}`);
+    line(`Emisión ${confirmation ? "de la confirmación" : "del comprobante"}: ${date(receipt.receiptIssuedAt)}`);
     y += 6;
     rule(y); y += 18;
     line(`Cliente: ${order.customerName}`, true);
@@ -85,10 +86,18 @@ function buildTransferReceipt(order, receipt) {
       const titleHeight = doc.heightOfString(String(item.title), { width: 228, lineGap: 3 });
       doc.font("Helvetica").fontSize(9);
       const variantHeight = doc.heightOfString(String(item.variantName), { width: 228, lineGap: 3 });
-      const height = Math.max(43, titleHeight + variantHeight + 18);
+      const originalPrice = Number(item.originalUnitPrice ?? item.unitPrice);
+      const adjusted = originalPrice !== Number(item.unitPrice);
+      const adjustment = adjusted
+        ? `Original: ${money(originalPrice)}${item.priceAdjustment?.mode === "discount" ? ` | Descuento: ${item.priceAdjustment.value}%` : " | Precio acordado"}`
+        : "";
+      doc.font("Helvetica").fontSize(8);
+      const adjustmentHeight = adjusted ? doc.heightOfString(adjustment, { width: 228, lineGap: 3 }) + 5 : 0;
+      const height = Math.max(43, titleHeight + variantHeight + adjustmentHeight + 18);
       if (ensure(height + 38)) tableHeader();
       text(item.title, LEFT + 10, y, 228, 10, true);
       text(item.variantName, LEFT + 10, y + titleHeight + 3, 228, 9, false, MUTED);
+      if (adjusted) text(adjustment, LEFT + 10, y + titleHeight + variantHeight + 7, 228, 8, false, MUTED);
       text(item.quantity, 288, y + 2, 38, 10, false, INK, "right");
       text(money(item.unitPrice), 334, y + 2, 90, 10, false, INK, "right");
       text(money(item.lineTotal), 434, y + 2, 107, 10, true, INK, "right");
@@ -104,12 +113,27 @@ function buildTransferReceipt(order, receipt) {
     text(money(order.deliveryFee), 410, y, 131, 10, false, INK, "right");
     y += 28;
     doc.roundedRect(LEFT, y, WIDTH, 48, 7).fill(INK);
-    text("TOTAL PAGADO", LEFT + 14, y + 18, 220, 11, true, "#FFFFFF");
+    text(confirmation ? "TOTAL A TRANSFERIR" : "TOTAL PAGADO", LEFT + 14, y + 18, 220, 11, true, "#FFFFFF");
     text(money(order.total), 300, y + 14, 237, 18, true, ORANGE, "right");
     y += 68;
-    text("¡Gracias por elegir Nutre Store NQN!", LEFT, y, WIDTH, 11, true);
-    y += 23;
-    text("Constancia de pago por transferencia. Este documento no reemplaza una factura fiscal.", LEFT, y, WIDTH, 8, false, MUTED);
+    if (confirmation) {
+      ensure(235);
+      line("DATOS DEL VENDEDOR PARA LA TRANSFERENCIA", true);
+      line(`Banco / entidad: ${bank.bankName}`);
+      line(`Titular: ${bank.accountHolder}`);
+      line(`CUIL / CUIT: ${bank.taxId}`);
+      line(`Alias: ${bank.alias}`, true);
+      if (bank.cbuCvu) line(`CBU / CVU: ${bank.cbuCvu}`);
+      if (bank.accountNumber) line(`Cuenta: ${bank.accountNumber}`);
+      if (bank.accountType) line(`Tipo de cuenta: ${bank.accountType}`);
+      if (bank.instructions) line(bank.instructions);
+      line(`Enviá el comprobante de transferencia por WhatsApp indicando el pedido ${order.orderCode}.`);
+    }
+    ensure(60);
+    line("¡Gracias por elegir Nutre Store NQN!", true);
+    text(confirmation
+      ? "Confirmación de venta para realizar el pago. La transferencia se verifica manualmente. Este documento no reemplaza una factura fiscal."
+      : "Constancia de pago por transferencia. Este documento no reemplaza una factura fiscal.", LEFT, y, WIDTH, 8, false, MUTED);
 
     const range = doc.bufferedPageRange();
     for (let index = range.start; index < range.start + range.count; index++) {
@@ -122,6 +146,18 @@ function buildTransferReceipt(order, receipt) {
   });
 }
 
+function buildTransferReceipt(order, receipt) { return buildDocument(order, receipt); }
+function buildOrderConfirmation(order, confirmation, bank) {
+  return buildDocument(order, { receiptNumber: confirmation.confirmationNumber, receiptIssuedAt: confirmation.confirmationIssuedAt }, bank);
+}
+async function generateOrderConfirmation(order, confirmation, bank) {
+  const directory = path.join(process.cwd(), "public", "uploads", "confirmations");
+  const filename = `confirmation-${confirmation.confirmationToken}.pdf`;
+  const pdf = await buildOrderConfirmation(order, confirmation, bank);
+  await fs.mkdir(directory, { recursive: true });
+  await fs.writeFile(path.join(directory, filename), pdf, { flag: "wx", mode: 0o644 });
+  return filename;
+}
 async function generateTransferReceipt(order, receipt, { replace = false } = {}) {
   const directory = path.join(process.cwd(), "public", "uploads", "receipts");
   const filename = `receipt-${receipt.receiptToken}.pdf`;
@@ -142,4 +178,4 @@ async function generateTransferReceipt(order, receipt, { replace = false } = {})
   return filename;
 }
 
-module.exports = { generateTransferReceipt, buildTransferReceipt };
+module.exports = { generateTransferReceipt, buildTransferReceipt, generateOrderConfirmation, buildOrderConfirmation };

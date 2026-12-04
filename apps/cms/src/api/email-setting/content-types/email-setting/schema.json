@@ -1,0 +1,18 @@
+{
+  "kind": "singleType",
+  "collectionName": "email_settings",
+  "info": { "singularName": "email-setting", "pluralName": "email-settings", "displayName": "Configuración del correo", "description": "Relay SMTP del correo profesional. Dejar smtpPassword vacío conserva la contraseña guardada." },
+  "options": { "draftAndPublish": false },
+  "attributes": {
+    "enabled": { "type": "boolean", "default": false },
+    "smtpHost": { "type": "string" },
+    "smtpPort": { "type": "integer", "min": 1, "max": 65535, "default": 587 },
+    "smtpUser": { "type": "string", "private": true },
+    "smtpPassword": { "type": "password", "private": true },
+    "smtpPasswordEncrypted": { "type": "text", "private": true, "configurable": false, "pluginOptions": { "content-manager": { "visible": false }, "content-type-builder": { "visible": false } } },
+    "security": { "type": "enumeration", "enum": ["starttls", "ssl_tls", "none"], "default": "starttls", "required": true },
+    "senderEmail": { "type": "email" },
+    "senderName": { "type": "string", "default": "Nutre Store NQN" },
+    "notificationEmail": { "type": "email" }
+  }
+}

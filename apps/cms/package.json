@@ -6,11 +6,14 @@
     "develop": "strapi develop",
     "start": "strapi start",
     "build": "strapi build",
-    "strapi": "strapi"
+    "strapi": "strapi",
+    "test:orders": "node test/order-workflow.test.js"
   },
   "dependencies": {
     "@strapi/plugin-users-permissions": "5.62.0",
     "@strapi/strapi": "5.62.0",
+    "@strapi/utils": "5.62.0",
+    "nodemailer": "10.1.4",
     "pdfkit": "^0.17.2",
     "pg": "^8.16.3",
     "react": "18.3.1",

@@ -1,0 +1,16 @@
+{
+  "kind": "singleType",
+  "collectionName": "bank_settings",
+  "info": { "singularName": "bank-setting", "pluralName": "bank-settings", "displayName": "Datos bancarios del vendedor", "description": "Tu cuenta para recibir transferencias. Se incluye en la confirmación de venta PDF." },
+  "options": { "draftAndPublish": false },
+  "attributes": {
+    "bankName": { "type": "string", "required": true, "maxLength": 100 },
+    "accountHolder": { "type": "string", "required": true, "maxLength": 150 },
+    "taxId": { "type": "string", "required": true, "maxLength": 20 },
+    "alias": { "type": "string", "required": true, "maxLength": 100 },
+    "cbuCvu": { "type": "string", "minLength": 22, "maxLength": 22, "regex": "^[0-9]{22}$" },
+    "accountNumber": { "type": "string", "maxLength": 100 },
+    "accountType": { "type": "string", "maxLength": 80 },
+    "instructions": { "type": "text", "maxLength": 1000 }
+  }
+}

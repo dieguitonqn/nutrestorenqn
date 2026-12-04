@@ -5,6 +5,9 @@ const { randomBytes, timingSafeEqual } = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { generateTransferReceipt } = require("../utils/receipt");
+const { prepareConfirmation } = require("../utils/confirmation");
+const { applyPricing, cents } = require("../utils/pricing");
+const { notifyOrder } = require("../utils/notifications");
 
 const ORDER_UID = "api::order.order";
 const PRODUCT_UID = "api::product.product";
@@ -114,7 +117,7 @@ async function currentItems(strapi, requested) {
     if (!product || !variant) throw new Error("Un producto ya no está disponible. Actualizá el catálogo");
     const stock = Number(variant.stock ?? 0);
     if (stock < quantity) throw new Error(`No hay disponibilidad suficiente para ${product.title}`);
-    const price = Number(variant.price);
+    const price = cents(variant.price) / 100;
     if (!Number.isFinite(price) || price < 0) throw new Error("El precio de un producto no es válido");
     result.push({
       productId: documentId,
@@ -125,7 +128,7 @@ async function currentItems(strapi, requested) {
       variantName: String(variant.name ?? "Unidad"),
       quantity,
       unitPrice: price,
-      lineTotal: price * quantity,
+      lineTotal: cents(price) * quantity / 100,
     });
   }
   return result;
@@ -186,7 +189,7 @@ async function setInventory(strapi, order, direction) {
 }
 
 function historyEntry(status, note) {
-  return { status, at: new Date().toISOString(), note: note || "" };
+  return { status, at: new Date().toISOString(), note: note || "", actor: "dashboard-owner" };
 }
 
 module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
@@ -217,8 +220,9 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
       const config = publicSettings(settings);
       if (customer.fulfillment === "delivery" && !config.deliveryEnabled) throw new Error("La entrega no está disponible por el momento");
       const items = await currentItems(strapi, body.items);
-      const subtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
+      const subtotal = items.reduce((sum, item) => sum + cents(item.lineTotal), 0) / 100;
       const deliveryFee = customer.fulfillment === "delivery" ? config.deliveryFee : 0;
+      const emailSettings = await strapi.documents("api::email-setting.email-setting").findFirst({});
       const orderCode = `NQN-${Date.now().toString(36).toUpperCase()}-${require("node:crypto").randomBytes(4).toString("hex").toUpperCase()}`;
       const order = await strapi.documents(ORDER_UID).create({
         data: {
@@ -232,12 +236,16 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
           items,
           subtotal,
           deliveryFee,
-          total: subtotal + deliveryFee,
+          total: (cents(subtotal) + cents(deliveryFee)) / 100,
+          notificationStatus: emailSettings?.enabled ? "pending" : "disabled",
+          notificationAttempts: 0,
+          pricingRevision: 0,
           inventoryAdjusted: false,
           refundStatus: "none",
-          statusHistory: [historyEntry("pending", "Pedido recibido desde la tienda")],
+          statusHistory: [{ ...historyEntry("pending", "Pedido recibido desde la tienda"), actor: "storefront" }],
         },
       });
+      if (emailSettings?.enabled) void notifyOrder(strapi, order.documentId).catch(() => strapi.log.warn(`Aviso pendiente del pedido ${order.orderCode}`));
       ctx.status = 201;
       ctx.body = {
         data: {
@@ -269,11 +277,12 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
     const page = Math.max(1, Number(ctx.query.page ?? 1));
     const pageSize = Math.min(50, Math.max(10, Number(ctx.query.pageSize ?? 25)));
     const status = String(ctx.query.status ?? "");
-    const filters = status === "active"
+    let filters = status === "active"
       ? { status: { $in: ["pending", "confirmed", "paid"] } }
       : status && ["pending", "confirmed", "paid", "delivered", "cancelled"].includes(status)
         ? { status: { $eq: status } }
         : undefined;
+    if (ctx.query.orderCode) filters = { orderCode: { $eq: String(ctx.query.orderCode) } };
     const result = await strapi.documents(ORDER_UID).findMany({
       filters,
       sort: [status === "delivered" || status === "cancelled" ? "createdAt:desc" : "createdAt:asc"],
@@ -282,6 +291,42 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
     });
     const count = await strapi.documents(ORDER_UID).count({ filters });
     ctx.body = { data: result, meta: { page, pageSize, total: count } };
+  },
+
+  async internalIssueConfirmation(ctx) {
+    if (!requireInternal(ctx)) return;
+    const { documentId } = ctx.params;
+    if (activeTransitions.has(documentId)) return ctx.conflict("El pedido ya se está actualizando");
+    activeTransitions.add(documentId);
+    let generatedPath;
+    try {
+      const order = await strapi.documents(ORDER_UID).findOne({ documentId });
+      if (!order) return ctx.notFound("No encontramos el pedido");
+      if (order.status !== "confirmed") throw new Error("Solo podés emitir una confirmación antes del pago y con el pedido confirmado");
+      const confirmation = await prepareConfirmation(strapi, order);
+      generatedPath = path.join(process.cwd(), "public", "uploads", "confirmations", confirmation.filename);
+      const updated = await strapi.documents(ORDER_UID).update({ documentId, data: {
+        ...confirmation.data,
+        statusHistory: [...(order.statusHistory ?? []), historyEntry(order.status, `Confirmación ${confirmation.data.confirmationNumber} emitida con los datos bancarios actuales`)],
+      } });
+      ctx.body = { data: updated };
+    } catch (error) {
+      if (generatedPath) await fs.rm(generatedPath, { force: true }).catch(() => {});
+      ctx.badRequest(error.message || "No pudimos emitir la confirmación");
+    } finally { activeTransitions.delete(documentId); }
+  },
+
+  async internalRetryNotification(ctx) {
+    if (!requireInternal(ctx)) return;
+    const order = await strapi.documents(ORDER_UID).findOne({ documentId: ctx.params.documentId });
+    if (!order) return ctx.notFound("No encontramos el pedido");
+    const settings = await strapi.documents("api::email-setting.email-setting").findFirst({});
+    if (!settings?.enabled) return ctx.badRequest("Activá y configurá el correo en Strapi");
+    if (order.notificationStatus !== "sent") {
+      await strapi.documents(ORDER_UID).update({ documentId: order.documentId, data: { notificationAttempts: 0, notificationStatus: "pending", notificationNextAttemptAt: null } });
+      await notifyOrder(strapi, order.documentId);
+    }
+    ctx.body = { data: await strapi.documents(ORDER_UID).findOne({ documentId: order.documentId }) };
   },
 
   async internalIssueReceipt(ctx) {
@@ -331,7 +376,7 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
   async internalTransition(ctx) {
     if (!requireInternal(ctx)) return;
     const { documentId } = ctx.params;
-    const { nextStatus, reason, refundCompleted, internalNotes, agreedDate } = ctx.request.body ?? {};
+    const { nextStatus, reason, refundCompleted, internalNotes, agreedDate, pricing, expectedPricingRevision } = ctx.request.body ?? {};
     const inventoryLock = nextStatus === "confirmed" || nextStatus === "cancelled";
     if (activeTransitions.has(documentId) || (inventoryLock && activeTransitions.has("__inventory__"))) {
       ctx.status = 409;
@@ -341,10 +386,27 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
     activeTransitions.add(documentId);
     if (inventoryLock) activeTransitions.add("__inventory__");
     let generatedReceiptPath = "";
+    let generatedConfirmationPath = "";
     try {
       const order = await strapi.documents(ORDER_UID).findOne({ documentId });
       if (!order) return ctx.notFound("No encontramos el pedido");
       const current = order.status;
+      if (pricing !== undefined) {
+        if (nextStatus) throw new Error("Guardá los precios antes de cambiar el estado");
+        const adjusted = applyPricing(order, pricing, expectedPricingRevision);
+        let confirmation = null;
+        if (current === "confirmed") {
+          confirmation = await prepareConfirmation(strapi, { ...order, ...adjusted }, { reuseBank: true });
+          generatedConfirmationPath = path.join(process.cwd(), "public", "uploads", "confirmations", confirmation.filename);
+        }
+        const entry = historyEntry(current, confirmation ? `Precios actualizados · confirmación ${confirmation.data.confirmationNumber} emitida` : "Precios actualizados");
+        entry.changes = { before: { items: order.items, subtotal: order.subtotal, total: order.total }, after: adjusted };
+        const updated = await strapi.documents(ORDER_UID).update({ documentId, data: {
+          ...adjusted, ...(confirmation?.data ?? {}), statusHistory: [...(order.statusHistory ?? []), entry],
+        } });
+        ctx.body = { data: updated };
+        return;
+      }
       if (!nextStatus && (typeof internalNotes === "string" || agreedDate !== undefined)) {
         const parsedDate = agreedDate === "" || agreedDate === null ? null : String(agreedDate);
         if (parsedDate && !/^\d{4}-\d{2}-\d{2}$/.test(parsedDate)) throw new Error("La fecha acordada no es válida");
@@ -377,6 +439,11 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
       const note = nextStatus === "cancelled" ? String(reason).trim() : String(internalNotes ?? "").trim();
       const paidAt = nextStatus === "paid" ? new Date().toISOString() : order.paidAt;
       let receipt = null;
+      let confirmation = null;
+      if (nextStatus === "confirmed") {
+        confirmation = await prepareConfirmation(strapi, order);
+        generatedConfirmationPath = path.join(process.cwd(), "public", "uploads", "confirmations", confirmation.filename);
+      }
       if (nextStatus === "paid") {
         receipt = {
           receiptNumber: `REC-${order.orderCode}`,
@@ -386,7 +453,8 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
         const filename = await generateTransferReceipt(order, receipt);
         generatedReceiptPath = path.join(process.cwd(), "public", "uploads", "receipts", filename);
       }
-      const historyNote = receipt ? `Transferencia recibida · comprobante ${receipt.receiptNumber} emitido` : note;
+      const historyNote = receipt ? `Transferencia recibida · comprobante ${receipt.receiptNumber} emitido`
+        : confirmation ? `Pedido confirmado · ${confirmation.data.confirmationNumber} emitida` : note;
       const updated = await strapi.db.transaction(async () => {
         if (nextStatus === "confirmed") await setInventory(strapi, order, -1);
         if (nextStatus === "cancelled" && order.inventoryAdjusted) await setInventory(strapi, order, 1);
@@ -399,6 +467,7 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
             refundStatus: current === "paid" && nextStatus === "cancelled" ? "completed" : order.refundStatus,
             paidAt,
             ...(receipt ?? {}),
+            ...(confirmation?.data ?? {}),
             deliveredAt: nextStatus === "delivered" ? new Date().toISOString() : order.deliveredAt,
             refundAt: current === "paid" && nextStatus === "cancelled" ? new Date().toISOString() : order.refundAt,
             internalNotes: nextStatus === "cancelled" ? order.internalNotes : note || order.internalNotes,
@@ -409,6 +478,7 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
       ctx.body = { data: updated };
     } catch (error) {
       if (generatedReceiptPath) await fs.rm(generatedReceiptPath, { force: true }).catch(() => {});
+      if (generatedConfirmationPath) await fs.rm(generatedConfirmationPath, { force: true }).catch(() => {});
       ctx.badRequest(error.message || "No pudimos actualizar el pedido");
     } finally {
       activeTransitions.delete(documentId);

@@ -16,7 +16,8 @@ export default function DashboardLogin() {
       const response = await fetch("/api/admin/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No pudimos iniciar sesión");
-      router.replace("/dashboard"); router.refresh();
+      const order = new URLSearchParams(window.location.search).get("order") ?? "";
+      router.replace(`/dashboard${/^NQN-[A-Z0-9-]{8,40}$/.test(order) ? `?order=${encodeURIComponent(order)}` : ""}`); router.refresh();
     } catch (e) { setError(e instanceof Error ? e.message : "No pudimos iniciar sesión"); }
     finally { setBusy(false); }
   }

@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 async function listAdminOrders(request: NextRequest) {
   if (!(await hasDashboardSession())) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   const params = new URLSearchParams();
-  for (const key of ["status", "page", "pageSize"]) {
+  for (const key of ["status", "page", "pageSize", "orderCode"]) {
     const value = request.nextUrl.searchParams.get(key);
     if (value) params.set(key, value);
   }

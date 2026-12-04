@@ -37,6 +37,17 @@
     "internalNotes": { "type": "text" },
     "cancelReason": { "type": "text" },
     "refundStatus": { "type": "enumeration", "enum": ["none", "pending", "completed"], "default": "none" },
-    "agreedDate": { "type": "date" }
+    "agreedDate": { "type": "date" },
+    "pricingRevision": {"type": "integer", "default": 0, "min": 0},
+    "confirmationNumber": {"type": "string"},
+    "confirmationToken": {"type": "string", "unique": true},
+    "confirmationIssuedAt": {"type": "datetime"},
+    "confirmationRevision": {"type": "integer", "default": 0},
+    "confirmationSnapshot": {"type": "json"},
+    "confirmationVersions": {"type": "json"},
+    "notificationStatus": {"type": "enumeration", "enum": ["pending", "sent", "failed", "disabled"], "default": "disabled"},
+    "notificationAttempts": {"type": "integer", "default": 0},
+    "notificationSentAt": {"type": "datetime"},
+    "notificationNextAttemptAt": {"type": "datetime"}
   }
 }

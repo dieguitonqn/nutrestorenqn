@@ -14,6 +14,7 @@ module.exports = ({ env }) => [
   "strapi::poweredBy",
   "strapi::query",
   "strapi::body",
+  "global::email-secrets",
   "strapi::session",
   "strapi::favicon",
   "strapi::public",
