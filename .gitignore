@@ -13,6 +13,7 @@ coverage/
 apps/cms/.cache/
 apps/cms/.tmp/
 apps/cms/public/uploads/
+apps/cms/private/
 apps/cms/types/generated/
 apps/cms/dist/
 apps/cms/build/

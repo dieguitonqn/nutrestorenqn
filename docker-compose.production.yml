@@ -49,6 +49,7 @@ services:
       - "127.0.0.1:${CMS_PORT:-5006}:1337"
     volumes:
       - cms_uploads:/workspace/apps/cms/public/uploads
+      - cms_payment_proofs:/workspace/apps/cms/private/payment-proofs
     depends_on:
       db:
         condition: service_healthy
@@ -97,6 +98,7 @@ services:
 volumes:
   postgres_data:
   cms_uploads:
+  cms_payment_proofs:
   storefront_logs:
 
 networks:

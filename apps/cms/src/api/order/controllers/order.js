@@ -7,7 +7,8 @@ const path = require("node:path");
 const { generateTransferReceipt } = require("../utils/receipt");
 const { prepareConfirmation } = require("../utils/confirmation");
 const { applyPricing, cents } = require("../utils/pricing");
-const { notifyOrder } = require("../utils/notifications");
+const { notifyOrder, notifyConfirmation, notifyCustomerSummary, notifyReceipt, notifyCustomer, customerEmailQueue, CUSTOMER_MAIL } = require("../utils/notifications");
+const { preparePaymentProof, readPaymentProof } = require("../utils/payment-proofs");
 
 const ORDER_UID = "api::order.order";
 const PRODUCT_UID = "api::product.product";
@@ -60,15 +61,19 @@ function assertCustomer(data) {
   if (!data || typeof data !== "object") throw new Error("Datos del pedido inválidos");
   const name = String(data.customerName ?? "").trim();
   const phone = normalizePhone(data.customerPhone);
+  const email = typeof data.customerEmail === "string" ? data.customerEmail.trim() : "";
   const fulfillment = data.fulfillment;
   const address = String(data.deliveryAddress ?? "").trim();
   if (name.length < 2 || name.length > 100) throw new Error("Revisá el nombre del comprador");
   if (!/^\+?\d{8,15}$/.test(phone)) throw new Error("Revisá el teléfono del comprador");
+  if (email.length > 254 || !/^[^\s@<>(),;:"\\\u0000-\u001f\u007f]+@[^\s@<>(),;:"\\\u0000-\u001f\u007f]+\.[^\s@<>(),;:"\\\u0000-\u001f\u007f]+$/.test(email)) {
+    throw new Error("Ingresá un correo válido para recibir la confirmación del pedido");
+  }
   if (!["pickup", "delivery"].includes(fulfillment)) throw new Error("Elegí retiro o entrega");
   if (fulfillment === "delivery" && (address.length < 5 || address.length > 300)) {
     throw new Error("La dirección de entrega no es válida");
   }
-  return { name, phone, fulfillment, address };
+  return { name, phone, email, fulfillment, address };
 }
 
 async function currentItems(strapi, requested) {
@@ -192,6 +197,33 @@ function historyEntry(status, note) {
   return { status, at: new Date().toISOString(), note: note || "", actor: "dashboard-owner" };
 }
 
+function sendConfirmation(strapi, documentId) {
+  void notifyConfirmation(strapi, documentId).catch(() => strapi.log.warn("Confirmación por correo pendiente de procesar"));
+}
+
+function sendReceipt(strapi, documentId) {
+  void notifyReceipt(strapi, documentId).catch(() => strapi.log.warn("Recibo por correo pendiente de procesar"));
+}
+
+async function retryCustomerEmail(strapi, ctx, kind) {
+  if (!requireInternal(ctx)) return;
+  const order = await strapi.documents(ORDER_UID).findOne({ documentId: ctx.params.documentId });
+  if (!order) return ctx.notFound("No encontramos el pedido");
+  if (!order.customerEmail) return ctx.badRequest("Este pedido no tiene correo del cliente");
+  const { prefix, token, states } = CUSTOMER_MAIL[kind];
+  if (!states.includes(order.status) || (token && !order[token])) return ctx.badRequest("El pedido todavía no tiene el documento o estado necesario para este envío");
+  const settings = await strapi.documents("api::email-setting.email-setting").findFirst({});
+  if (!settings?.enabled) return ctx.badRequest("Activá y configurá el correo en Strapi");
+  if (order[`${prefix}Status`] !== "sent") {
+    await strapi.db.query(ORDER_UID).update({
+      where: { documentId: order.documentId, status: { $in: states }, ...(token ? { [token]: order[token] } : {}) },
+      data: customerEmailQueue(kind, order.customerEmail),
+    });
+    await notifyCustomer(strapi, order.documentId, kind);
+  }
+  ctx.body = { data: await strapi.documents(ORDER_UID).findOne({ documentId: order.documentId }) };
+}
+
 module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
   async internalSettings(ctx) {
     if (!requireInternal(ctx)) return;
@@ -231,12 +263,15 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
           status: "pending",
           customerName: customer.name,
           customerPhone: customer.phone,
+          customerEmail: customer.email,
           fulfillment: customer.fulfillment,
           deliveryAddress: customer.fulfillment === "delivery" ? customer.address : null,
           items,
           subtotal,
           deliveryFee,
           total: (cents(subtotal) + cents(deliveryFee)) / 100,
+          orderSummarySnapshot: { items: structuredClone(items), subtotal, deliveryFee, total: (cents(subtotal) + cents(deliveryFee)) / 100, fulfillment: customer.fulfillment },
+          ...customerEmailQueue("summary", customer.email),
           notificationStatus: emailSettings?.enabled ? "pending" : "disabled",
           notificationAttempts: 0,
           pricingRevision: 0,
@@ -246,6 +281,7 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
         },
       });
       if (emailSettings?.enabled) void notifyOrder(strapi, order.documentId).catch(() => strapi.log.warn(`Aviso pendiente del pedido ${order.orderCode}`));
+      void notifyCustomerSummary(strapi, order.documentId).catch(() => strapi.log.warn("Resumen por correo pendiente de procesar"));
       ctx.status = 201;
       ctx.body = {
         data: {
@@ -310,6 +346,7 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
         statusHistory: [...(order.statusHistory ?? []), historyEntry(order.status, `Confirmación ${confirmation.data.confirmationNumber} emitida con los datos bancarios actuales`)],
       } });
       ctx.body = { data: updated };
+      sendConfirmation(strapi, documentId);
     } catch (error) {
       if (generatedPath) await fs.rm(generatedPath, { force: true }).catch(() => {});
       ctx.badRequest(error.message || "No pudimos emitir la confirmación");
@@ -327,6 +364,55 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
       await notifyOrder(strapi, order.documentId);
     }
     ctx.body = { data: await strapi.documents(ORDER_UID).findOne({ documentId: order.documentId }) };
+  },
+
+  async internalRetryConfirmationEmail(ctx) { return retryCustomerEmail(strapi, ctx, "confirmation"); },
+  async internalRetrySummaryEmail(ctx) { return retryCustomerEmail(strapi, ctx, "summary"); },
+  async internalRetryReceiptEmail(ctx) { return retryCustomerEmail(strapi, ctx, "receipt"); },
+
+  async internalUploadPaymentProof(ctx) {
+    if (!requireInternal(ctx)) return;
+    const { documentId } = ctx.params;
+    if (activeTransitions.has(documentId)) return ctx.conflict("El pedido ya se está actualizando");
+    activeTransitions.add(documentId);
+    let prepared;
+    try {
+      const order = await strapi.documents(ORDER_UID).findOne({ documentId });
+      if (!order) return ctx.notFound("No encontramos el pedido");
+      const actor = ctx.get("x-store-actor") || "dashboard-owner";
+      ctx.state.businessActor = actor;
+      const files = ctx.request.files?.files;
+      prepared = await preparePaymentProof(order, Array.isArray(files) && files.length === 1 ? files[0] : files, actor);
+      ctx.state.paymentProofId = prepared.proof.id;
+      ctx.state.duplicateProof = prepared.duplicate;
+      if (prepared.duplicate) { ctx.body = { data: order, duplicate: true }; return; }
+      const entry = historyEntry(order.status, "Comprobante bancario recibido por WhatsApp y archivado");
+      entry.actor = actor;
+      entry.paymentProof = { id: prepared.proof.id, sha256: prepared.proof.sha256 };
+      const updated = await strapi.documents(ORDER_UID).update({ documentId, data: {
+        paymentProofs: [...(order.paymentProofs || []), prepared.proof], statusHistory: [...(order.statusHistory || []), entry],
+      } });
+      ctx.status = 201; ctx.body = { data: updated };
+    } catch (error) {
+      if (prepared?.filepath) await fs.rm(prepared.filepath, { force: true }).catch(() => {});
+      ctx.badRequest(error.message || "No pudimos guardar el comprobante");
+    } finally { activeTransitions.delete(documentId); }
+  },
+
+  async internalDownloadPaymentProof(ctx) {
+    if (!requireInternal(ctx)) return;
+    ctx.state.businessActor = ctx.get("x-store-actor") || "dashboard-owner";
+    const order = await strapi.documents(ORDER_UID).findOne({ documentId: ctx.params.documentId });
+    if (!order) return ctx.notFound("No encontramos el pedido");
+    try {
+      const result = await readPaymentProof(order, String(ctx.params.proofId));
+      if (!result) return ctx.notFound("No encontramos el comprobante");
+      ctx.set("Content-Type", "application/pdf");
+      ctx.set("Content-Disposition", `attachment; filename="comprobante-bancario-${result.proof.id}.pdf"`);
+      ctx.set("Cache-Control", "private, no-store");
+      ctx.set("X-Content-Type-Options", "nosniff");
+      ctx.body = result.buffer;
+    } catch { ctx.badRequest("No pudimos leer o verificar la integridad del comprobante"); }
   },
 
   async internalIssueReceipt(ctx) {
@@ -348,6 +434,7 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
       if (order.receiptToken) {
         await generateTransferReceipt(order, order, { replace: true });
         ctx.body = { data: order };
+        sendReceipt(strapi, documentId);
         return;
       }
       const receipt = {
@@ -361,10 +448,12 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
         documentId,
         data: {
           ...receipt,
+          ...customerEmailQueue("receipt", order.customerEmail),
           statusHistory: [...(order.statusHistory ?? []), historyEntry(order.status, `Comprobante ${receipt.receiptNumber} emitido`)],
         },
       });
       ctx.body = { data: updated };
+      sendReceipt(strapi, documentId);
     } catch (error) {
       if (generatedPath) await fs.rm(generatedPath, { force: true }).catch(() => {});
       ctx.badRequest(error.message || "No pudimos emitir el comprobante");
@@ -405,6 +494,7 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
           ...adjusted, ...(confirmation?.data ?? {}), statusHistory: [...(order.statusHistory ?? []), entry],
         } });
         ctx.body = { data: updated };
+        if (confirmation) sendConfirmation(strapi, documentId);
         return;
       }
       if (!nextStatus && (typeof internalNotes === "string" || agreedDate !== undefined)) {
@@ -455,6 +545,8 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
       }
       const historyNote = receipt ? `Transferencia recibida · comprobante ${receipt.receiptNumber} emitido`
         : confirmation ? `Pedido confirmado · ${confirmation.data.confirmationNumber} emitida` : note;
+      const transitionEntry = historyEntry(nextStatus, historyNote);
+      if (receipt) transitionEntry.paymentProofIds = (order.paymentProofs || []).map((proof) => proof.id);
       const updated = await strapi.db.transaction(async () => {
         if (nextStatus === "confirmed") await setInventory(strapi, order, -1);
         if (nextStatus === "cancelled" && order.inventoryAdjusted) await setInventory(strapi, order, 1);
@@ -467,15 +559,18 @@ module.exports = factories.createCoreController(ORDER_UID, ({ strapi }) => ({
             refundStatus: current === "paid" && nextStatus === "cancelled" ? "completed" : order.refundStatus,
             paidAt,
             ...(receipt ?? {}),
+            ...(receipt ? customerEmailQueue("receipt", order.customerEmail) : {}),
             ...(confirmation?.data ?? {}),
             deliveredAt: nextStatus === "delivered" ? new Date().toISOString() : order.deliveredAt,
             refundAt: current === "paid" && nextStatus === "cancelled" ? new Date().toISOString() : order.refundAt,
             internalNotes: nextStatus === "cancelled" ? order.internalNotes : note || order.internalNotes,
-            statusHistory: [...(order.statusHistory ?? []), historyEntry(nextStatus, historyNote)],
+            statusHistory: [...(order.statusHistory ?? []), transitionEntry],
           },
         });
       });
       ctx.body = { data: updated };
+      if (confirmation) sendConfirmation(strapi, documentId);
+      if (receipt) sendReceipt(strapi, documentId);
     } catch (error) {
       if (generatedReceiptPath) await fs.rm(generatedReceiptPath, { force: true }).catch(() => {});
       if (generatedConfirmationPath) await fs.rm(generatedConfirmationPath, { force: true }).catch(() => {});

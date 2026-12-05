@@ -104,7 +104,7 @@ Astro y Vue/Nuxt quedan fuera de la decisión inicial; se podrán reevaluar si c
 
 - No se almacenan datos de tarjetas ni se procesan pagos en la web.
 - No se crean cuentas para compradores.
-- Los datos personales se limitan a nombre, teléfono y, si corresponde, dirección de entrega.
+- Los datos personales se limitan a nombre, teléfono, correo electrónico y, si corresponde, dirección de entrega.
 - El envío del pedido usa defensa anti-spam en capas: Turnstile en modo administrado al confirmar; validación del token exclusivamente del lado servidor; límites de frecuencia para crear pedidos; protección ante doble envío; y validación en el backend de cantidades, stock, precios y total. Un campo trampa puede complementar estas medidas. El secreto de Turnstile nunca se expone en el navegador.
 - Turnstile es el servicio anti-bot elegido. La validación del token se hace en servidor antes de crear el pedido; los tokens expiran y son de un solo uso. [Validación de Turnstile](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/).
 - El titular pidió conservar el historial completo, incluidos datos personales. Por ello, la base de pedidos y sus copias de seguridad requieren acceso restringido y protección adecuada; los registros técnicos no deben copiar innecesariamente esos datos.
@@ -155,3 +155,24 @@ Esta actualización reemplaza el requisito de escribir por WhatsApp para coordin
 - Los avisos SMTP fallidos se reintentan con una cola persistida; el pedido permanece guardado y el panel ofrece reintento manual.
 
 Los detalles de configuración, despliegue y límites operativos están en README.md.
+
+
+## Confirmación por correo al cliente — 5 de diciembre de 2026
+
+- El formulario exige un correo válido para pedidos nuevos; se guarda junto al nombre y teléfono. Los pedidos anteriores siguen disponibles sin ese dato.
+- Verificado con una prueba del controlador: al crear el pedido pendiente se envía el aviso al titular, antes de confirmar y sin depender de que el cliente escriba por WhatsApp. Incluye el correo del cliente.
+- Al confirmar desde el dashboard se genera el PDF y se envía automáticamente al cliente como adjunto, usando el SMTP existente. El envío no bloquea la confirmación ni revierte stock si falla.
+- Las revisiones de precios o datos bancarios emiten una nueva versión y vuelven a enviarla al cliente. Se adjunta el archivo exacto guardado y las notas internas quedan fuera del correo.
+- El correo al cliente tiene estado, fecha, reintentos persistidos y botón de reintento propios; el aviso al titular conserva su seguimiento independiente. El panel actualiza el estado mientras está pendiente. Un envío viejo no marca una versión nueva como enviada.
+- Las pruebas usan SMTP simulado y archivos temporales, sin correos reales ni cambios en datos de producción.
+
+
+## Resumen inicial, recibo por correo y comprobantes bancarios — 5 de diciembre de 2026
+
+- El cliente recibe tres correos según el avance del pedido: resumen inicial al crearlo, confirmación PDF con datos bancarios al confirmar y recibo PDF después de verificar la transferencia. Cada envío conserva sus estados, fecha y reintentos independientes del aviso al titular.
+- El resumen inicial usa una copia de los importes originales, incluso si debe reintentarse después de editar precios. El recibo confirma el pago y mantiene separado el estado de entrega.
+- La confirmación PDF pide el comprobante bancario en formato PDF por WhatsApp, con número de pedido y teléfono de la tienda cuando está configurado.
+- El titular archiva manualmente el PDF recibido por WhatsApp desde el detalle privado. Se guarda el original, su huella SHA-256, fecha, responsable, pedido, confirmación e importe vigentes. No duplica un mismo archivo dentro del pedido ni permite reemplazar o borrar originales desde la app.
+- Se registran la incorporación, las descargas y los comprobantes existentes al verificar el pago. Archivar un PDF no acredita por sí mismo el pago. El banco se verifica manualmente.
+- Los originales se guardan fuera del directorio público, en un volumen nuevo `cms_payment_proofs`. Hay que actualizar Compose en la VPS y respaldar también ese volumen. Nginx debe permitir cargas de al menos 6 MB para los PDFs admitidos de hasta 5 MB.
+- Mejoras para analizar con el titular: referencia bancaria e importe transferido por comprobante, aviso si el mismo comprobante ya figura en otro pedido, y decidir si se debe exigir un archivo antes de marcar el pago. No se agregó esa obligación al flujo actual.

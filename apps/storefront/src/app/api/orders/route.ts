@@ -63,6 +63,7 @@ async function postOrder(request: NextRequest) {
     idempotencyKey: body.idempotencyKey,
     customerName: body.customerName,
     customerPhone: body.customerPhone,
+    customerEmail: body.customerEmail,
     fulfillment: body.fulfillment,
     deliveryAddress: body.deliveryAddress,
     items: body.items,

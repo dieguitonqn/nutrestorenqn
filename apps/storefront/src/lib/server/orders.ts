@@ -6,7 +6,7 @@ const secret = process.env.ORDERS_INTERNAL_SECRET;
 export async function strapiInternal(path: string, init?: RequestInit) {
   if (!base || !secret) throw new Error("La conexión privada con el CMS no está configurada");
   const headers = new Headers(init?.headers);
-  headers.set("Content-Type", "application/json");
+  if (!(init?.body instanceof FormData) && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   headers.set("x-store-service-secret", secret);
   return fetch(new URL(path, base), {
     ...init,

@@ -31,8 +31,9 @@ RUN addgroup --system --gid 1001 nodejs \
   && adduser --system --uid 1001 strapi
 COPY --from=production-dependencies --chown=strapi:nodejs /workspace/node_modules ./node_modules
 COPY --from=builder --chown=strapi:nodejs /workspace/apps/cms ./apps/cms
-RUN mkdir -p /workspace/apps/cms/public/uploads \
-  && chown -R strapi:nodejs /workspace/apps/cms/public/uploads
+RUN mkdir -p /workspace/apps/cms/public/uploads /workspace/apps/cms/private/payment-proofs \
+  && chmod 700 /workspace/apps/cms/private/payment-proofs \
+  && chown -R strapi:nodejs /workspace/apps/cms/public/uploads /workspace/apps/cms/private
 
 WORKDIR /workspace/apps/cms
 USER strapi

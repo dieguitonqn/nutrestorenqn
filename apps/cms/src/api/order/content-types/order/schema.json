@@ -20,6 +20,7 @@
     },
     "customerName": { "type": "string", "required": true },
     "customerPhone": { "type": "string", "required": true },
+    "customerEmail": { "type": "email" },
     "fulfillment": { "type": "enumeration", "enum": ["pickup", "delivery"], "required": true },
     "deliveryAddress": { "type": "text" },
     "items": { "type": "json", "required": true },
@@ -48,6 +49,20 @@
     "notificationStatus": {"type": "enumeration", "enum": ["pending", "sent", "failed", "disabled"], "default": "disabled"},
     "notificationAttempts": {"type": "integer", "default": 0},
     "notificationSentAt": {"type": "datetime"},
-    "notificationNextAttemptAt": {"type": "datetime"}
+    "notificationNextAttemptAt": {"type": "datetime"},
+    "confirmationEmailStatus": {"type": "enumeration", "enum": ["pending", "sent", "failed", "disabled", "missing_email"], "default": "disabled"},
+    "confirmationEmailAttempts": {"type": "integer", "default": 0},
+    "confirmationEmailSentAt": {"type": "datetime"},
+    "confirmationEmailNextAttemptAt": {"type": "datetime"},
+    "orderSummarySnapshot": {"type": "json"},
+    "paymentProofs": {"type": "json", "configurable": false, "pluginOptions": {"content-manager": {"visible": false}, "content-type-builder": {"visible": false}}},
+    "summaryEmailStatus": {"type": "enumeration", "enum": ["pending", "sent", "failed", "disabled", "missing_email"], "default": "disabled"},
+    "summaryEmailAttempts": {"type": "integer", "default": 0},
+    "summaryEmailSentAt": {"type": "datetime"},
+    "summaryEmailNextAttemptAt": {"type": "datetime"},
+    "receiptEmailStatus": {"type": "enumeration", "enum": ["pending", "sent", "failed", "disabled", "missing_email"], "default": "disabled"},
+    "receiptEmailAttempts": {"type": "integer", "default": 0},
+    "receiptEmailSentAt": {"type": "datetime"},
+    "receiptEmailNextAttemptAt": {"type": "datetime"}
   }
 }

@@ -127,7 +127,8 @@ function buildDocument(order, receipt, bank = null) {
       if (bank.accountNumber) line(`Cuenta: ${bank.accountNumber}`);
       if (bank.accountType) line(`Tipo de cuenta: ${bank.accountType}`);
       if (bank.instructions) line(bank.instructions);
-      line(`Enviá el comprobante de transferencia por WhatsApp indicando el pedido ${order.orderCode}.`);
+      line(`Una vez realizada la transferencia, enviá el comprobante bancario en formato PDF por WhatsApp indicando el pedido ${order.orderCode}.`, true);
+      if (order.whatsappNumber) line(`WhatsApp de la tienda: +${order.whatsappNumber}`);
     }
     ensure(60);
     line("¡Gracias por elegir Nutre Store NQN!", true);

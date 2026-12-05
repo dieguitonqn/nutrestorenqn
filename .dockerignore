@@ -11,4 +11,6 @@ node_modules
 **/.cache
 **/.tmp
 postgres-data
+apps/cms/private
+apps/cms/public/uploads
 MEMORIA_PROYECTO.md

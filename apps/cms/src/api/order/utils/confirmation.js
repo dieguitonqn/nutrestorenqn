@@ -11,6 +11,10 @@ async function prepareConfirmation(strapi, order, { reuseBank = false } = {}) {
     throw new Error("Completá tus datos bancarios en Strapi (banco, titular, CUIL/CUIT, alias y CBU/CVU o cuenta) antes de confirmar");
   }
   const revision = Number(order.confirmationRevision ?? 0) + 1;
+  const store = reuseBank && order.confirmationSnapshot?.whatsappNumber
+    ? order.confirmationSnapshot
+    : await strapi.documents("api::store-setting.store-setting").findFirst({});
+  const whatsappNumber = String(store?.whatsappNumber || "").replace(/\D/g, "");
   const confirmation = {
     confirmationRevision: revision,
     confirmationNumber: `CONF-${order.orderCode}-R${revision}`,
@@ -19,6 +23,8 @@ async function prepareConfirmation(strapi, order, { reuseBank = false } = {}) {
   };
   const snapshot = {
     orderCode: order.orderCode, customerName: order.customerName, customerPhone: order.customerPhone,
+    customerEmail: order.customerEmail,
+    whatsappNumber: /^\d{8,15}$/.test(whatsappNumber) ? whatsappNumber : "",
     fulfillment: order.fulfillment, deliveryAddress: order.deliveryAddress, createdAt: order.createdAt,
     items: order.items, subtotal: order.subtotal, deliveryFee: order.deliveryFee, total: order.total, bank,
   };
@@ -26,6 +32,10 @@ async function prepareConfirmation(strapi, order, { reuseBank = false } = {}) {
   return { filename, data: {
     ...confirmation, confirmationSnapshot: snapshot,
     confirmationVersions: [...(order.confirmationVersions ?? []), { ...confirmation, total: order.total }],
+    confirmationEmailStatus: order.customerEmail ? "pending" : "missing_email",
+    confirmationEmailAttempts: 0,
+    confirmationEmailSentAt: null,
+    confirmationEmailNextAttemptAt: null,
   } };
 }
 module.exports = { prepareConfirmation };

@@ -76,6 +76,7 @@ services:
       - cms_cache:/workspace/apps/cms/.cache
       - cms_tmp:/workspace/apps/cms/.tmp
       - cms_uploads:/workspace/apps/cms/public/uploads
+      - cms_payment_proofs:/workspace/apps/cms/private/payment-proofs
       - ./logs:/var/log/nutremax
     ports:
       - "127.0.0.1:1337:1337"
@@ -135,6 +136,7 @@ volumes:
   cms_cache:
   cms_tmp:
   cms_uploads:
+  cms_payment_proofs:
   web_root_modules:
   web_app_modules:
   web_next_cache:

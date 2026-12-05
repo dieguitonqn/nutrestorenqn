@@ -10,7 +10,7 @@ async function orderAction(request: NextRequest, context: { params: Promise<{ do
   if (!isSameOrigin(request)) return NextResponse.json({ error: "Solicitud no válida" }, { status: 403 });
   if (!(await hasDashboardSession())) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   const { documentId, action } = await context.params;
-  if (!["confirmation", "notification"].includes(action)) return NextResponse.json({ error: "Acción inválida" }, { status: 404 });
+  if (!["confirmation", "notification", "confirmation-email", "summary-email", "receipt-email"].includes(action)) return NextResponse.json({ error: "Acción inválida" }, { status: 404 });
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(documentId)) return NextResponse.json({ error: "Identificador inválido" }, { status: 400 });
   try {
     const response = await strapiInternal(`/api/internal/orders/${documentId}/${action}`, { method: "POST" });

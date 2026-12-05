@@ -36,7 +36,8 @@ module.exports = (config, { strapi }) => async (ctx, next) => {
   const details = () => {
     const body = ctx.request.body && typeof ctx.request.body === "object" ? ctx.request.body : {};
     const data = body.data && typeof body.data === "object" ? body.data : body;
-    const action = typeof body.nextStatus === "string"
+    const proofRequest = /\/internal\/orders\/[^/]+\/payment-proofs(?:\/[^/]+)?$/.test(ctx.path);
+    const action = proofRequest ? (ctx.method === "POST" ? "payment_proof_uploaded" : "payment_proof_downloaded") : typeof body.nextStatus === "string"
       ? `order_status_${body.nextStatus}`
       : Object.hasOwn(body, "internalNotes") || Object.hasOwn(body, "agreedDate")
         ? "order_details_updated"
@@ -46,6 +47,9 @@ module.exports = (config, { strapi }) => async (ctx, next) => {
     const sensitiveFields = ["password", "token", "customerName", "customerPhone", "deliveryAddress", "reason", "internalNotes"];
     return {
       action,
+      actor: ctx.state.businessActor,
+      proofId: ctx.params?.proofId || ctx.state.paymentProofId,
+      duplicateProof: ctx.state.duplicateProof,
       targetId: ctx.params?.documentId || ctx.params?.id || ctx.params?.orderCode || undefined,
       targetType: ctx.path.match(/\/content-manager\/(?:collection-types|single-types)\/([^/]+)/)?.[1],
       changedFields: Object.keys(data).filter((key) => !sensitiveFields.includes(key)),
