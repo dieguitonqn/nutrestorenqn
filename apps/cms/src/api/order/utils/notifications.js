@@ -6,6 +6,20 @@ const ORDER_UID = "api::order.order";
 const inFlight = new Set();
 const money = (value) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(Number(value));
 
+function smtpErrorMetadata(error) {
+  const metadata = {};
+  if (typeof error?.code === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(error.code)) {
+    metadata.code = error.code;
+  }
+  if (Number.isInteger(error?.responseCode)) metadata.responseCode = error.responseCode;
+  if (typeof error?.command === "string") {
+    const command = error.command.replace(/[^A-Za-z0-9 _-]/g, "").slice(0, 32).trim();
+    if (command) metadata.command = command;
+  }
+  if (!Object.keys(metadata).length) metadata.code = "UNKNOWN";
+  return metadata;
+}
+
 function transportOptions(settings) {
   return {
     host: settings.smtpHost, port: Number(settings.smtpPort),
@@ -54,10 +68,10 @@ async function notifyOrder(strapi, documentId) {
       });
       if (!result.accepted?.length) throw new Error("SMTP_REJECTED");
       await strapi.documents(ORDER_UID).update({ documentId, data: { notificationStatus: "sent", notificationSentAt: new Date().toISOString(), notificationNextAttemptAt: null } });
-    } catch {
+    } catch (error) {
       await strapi.documents(ORDER_UID).update({ documentId, data: { notificationStatus: "failed" } });
-      // SMTP errors can contain credentials or message contents. Log identifiers only.
-      strapi.log.warn(`No se pudo enviar el aviso del pedido ${order.orderCode}; intento ${attempts}/5`);
+      // Nodemailer messages may contain addresses or server details; log only safe protocol metadata.
+      strapi.log.warn(`No se pudo enviar el aviso del pedido ${order.orderCode}; intento ${attempts}/5; SMTP ${JSON.stringify(smtpErrorMetadata(error))}`);
     }
   } finally {
     transport?.close();
