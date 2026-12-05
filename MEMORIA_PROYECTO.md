@@ -176,3 +176,12 @@ Los detalles de configuración, despliegue y límites operativos están en READM
 - Se registran la incorporación, las descargas y los comprobantes existentes al verificar el pago. Archivar un PDF no acredita por sí mismo el pago. El banco se verifica manualmente.
 - Los originales se guardan fuera del directorio público, en un volumen nuevo `cms_payment_proofs`. Hay que actualizar Compose en la VPS y respaldar también ese volumen. Nginx debe permitir cargas de al menos 6 MB para los PDFs admitidos de hasta 5 MB.
 - Mejoras para analizar con el titular: referencia bancaria e importe transferido por comprobante, aviso si el mismo comprobante ya figura en otro pedido, y decidir si se debe exigir un archivo antes de marcar el pago. No se agregó esa obligación al flujo actual.
+
+
+## PWA instalable básica — 5 de diciembre de 2026
+
+- Se conserva Next.js/Strapi y se agrega instalación con manifiesto, íconos PNG derivados del logo actual y soporte para la pantalla de inicio de iOS. La app abre el catálogo; el panel mantiene su autenticación.
+- Un service worker se genera en cada build de producción y solo guarda íconos públicos y una pantalla neutra sin conexión. Los pedidos, stock, pagos, APIs, documentos y dashboard requieren conexión y no entran en ese caché.
+- Se ofrece «Actualizar / Más tarde». No se recarga una pestaña sin aceptar, aunque otra ya haya actualizado; se conservan sus campos abiertos.
+- Se verificaron diez pruebas automatizadas, TypeScript y compilación local con Webpack. En el navegador se comprobó el fallback real deteniendo el servidor, la visualización móvil y la actualización desde dos pestañas conservando lo escrito en la otra. La instalación final en dispositivos se valida tras desplegar por HTTPS.
+- Esta etapa requiere actualizar la imagen web; no agrega variables ni cambios de base de datos. Las notificaciones push quedan para una etapa posterior.

@@ -14,3 +14,4 @@ postgres-data
 apps/cms/private
 apps/cms/public/uploads
 MEMORIA_PROYECTO.md
+apps/storefront/public/sw.js

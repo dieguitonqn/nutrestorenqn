@@ -19,3 +19,4 @@ apps/cms/dist/
 apps/cms/build/
 postgres-data/
 logs/
+apps/storefront/public/sw.js

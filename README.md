@@ -64,6 +64,20 @@ Para desplegar, actualizar las imágenes de `cms` y `web` juntas; esta ampliaci�
 
 Verificación automatizada del flujo: `pnpm --filter @nutremax/cms test:orders`. Usa servicios de datos y transporte SMTP simulados; no envía correos reales ni modifica el catálogo.
 
+## Aplicación instalable (PWA)
+
+La tienda puede instalarse como **Nutre Store NQN**, con sus íconos y una ventana propia. El manifiesto se sirve en `/manifest.webmanifest`; la aplicación abre el catálogo en `/` y permite acceder al panel con su autenticación habitual.
+
+- **Android y navegadores compatibles:** aparece «Instalar app» cuando el navegador habilita la instalación. También puede usarse la opción de instalación de su menú.
+- **iPhone/iPad:** abrir la tienda en Safari, tocar Compartir y elegir «Agregar a inicio». El botón de la tienda muestra estas instrucciones cuando corresponde.
+- **Sin conexión:** después de una primera visita con Internet, una navegación sin servidor muestra una pantalla neutra con «Volver a intentar». Al recuperar conectividad, esa pantalla vuelve a cargar. Con la tienda abierta, se muestra un aviso de falta de conexión. El carrito sigue usando su almacenamiento local habitual.
+- **Datos actuales:** el service worker solo guarda la pantalla neutra e íconos públicos. No almacena catálogo HTML, precios, pedidos, respuestas de API, dashboard, PDFs ni comprobantes privados, ni encola pedidos o pagos para enviarlos después.
+- **Actualizaciones:** cada build genera una versión nueva de `public/sw.js`. Al detectarla aparece «Actualizar / Más tarde». Solo se recarga la pestaña donde el usuario acepta actualizar; las otras conservan lo escrito y ofrecen recargar cuando estén listas. También se comprueban actualizaciones al volver a la app y cada hora mientras está visible.
+
+Para desplegar esta etapa, reconstruir y actualizar la imagen **web** con `pnpm --filter @nutremax/storefront build` (el Dockerfile ya usa este comando). El build genera el worker automáticamente desde `src/pwa/service-worker.js`; no editar ni versionar el archivo generado. No hacen falta variables ni cambios adicionales en Strapi o Compose para la PWA. En producción se requiere **HTTPS**. Nginx/CDN debe respetar los encabezados de `/sw.js`, que se sirve sin caché HTTP, y permitir que Next.js sirva el manifiesto, los íconos y `offline.html`. El worker no se registra con `next dev`; localhost permite probarlo con un build de producción.
+
+Pruebas de manifiesto, íconos, funcionamiento sin conexión, aislamiento de datos y ciclo de actualización: `pnpm --filter @nutremax/storefront test:pwa`. Esta etapa no incluye notificaciones push; los avisos por correo conservan su flujo actual. [Guía de PWA de Next.js](https://nextjs.org/docs/app/guides/progressive-web-apps).
+
 ## Observabilidad y auditoría
 
 - Las API de Next.js y todas las solicitudes que llegan a Strapi escriben eventos JSON Lines en `./logs/`, montado en los servicios como volumen persistente. Cada línea registra fecha UTC, servicio, método, ruta, estado HTTP, duración e identificador de solicitud; las acciones del panel incluyen el email configurado, y Strapi agrega el usuario autenticado, el tipo de contenido/campos modificados y, para cambios de pedidos, la acción y el identificador del pedido.
