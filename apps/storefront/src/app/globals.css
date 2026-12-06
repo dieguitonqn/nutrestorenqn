@@ -30,8 +30,8 @@
 .footer-credit:hover{color:var(--text)}
 .footer-credit img{display:block;width:68px;height:auto}
 .footer-meta small{color:#89958d;font-size:10px}
-@media(max-width:720px){.site-footer{padding:18px}.footer-inner{grid-template-columns:minmax(0,1fr) auto auto;gap:12px}.footer-brand{min-width:0;gap:8px}.footer-mark{flex-basis:34px;width:34px;height:34px}.footer-brand-copy{gap:0}.footer-brand-copy strong{font-size:13px;white-space:nowrap}.footer-brand-copy small{display:none}.footer-copyright{justify-self:center;white-space:nowrap;color:#89958d;font-size:10px}.footer-meta{grid-column:auto;width:auto;padding:0;border:0;display:block;justify-self:end}.footer-credit{gap:0}.footer-credit span{display:none}.footer-credit img{width:46px}}
-@media(max-width:380px){.site-footer{padding:16px 12px}.footer-inner{gap:8px}.footer-mark{flex-basis:30px;width:30px;height:30px}.footer-brand{gap:7px}.footer-brand-copy strong{font-size:12px}.footer-copyright{font-size:9px}.footer-credit img{width:42px}}
+@media(max-width:720px){.site-footer{padding:18px}.footer-inner{grid-template-columns:minmax(0,1fr) auto auto;gap:12px}.footer-brand{min-width:0}.footer-mark{flex-basis:34px;width:34px;height:34px}.footer-copyright{justify-self:center;white-space:nowrap;color:#89958d;font-size:10px}.footer-meta{grid-column:auto;width:auto;padding:0;border:0;display:block;justify-self:end}.footer-credit{gap:0}.footer-credit span{display:none}.footer-credit img{width:46px}}
+@media(max-width:380px){.site-footer{padding:16px 12px}.footer-inner{gap:8px}.footer-mark{flex-basis:30px;width:30px;height:30px}.footer-copyright{font-size:9px}.footer-credit img{width:42px}}
 
 .brand-mark{display:block;flex:0 0 38px;width:38px;height:38px;background:none;color:inherit;transform:none}
 .brand-copy strong{font:700 14px var(--font-display);letter-spacing:-.3px}
@@ -43,6 +43,7 @@
 .footer-brand-copy small{color:#aab4ad;font-size:11px}
 .footer-credit img{width:60px}
 @media(max-width:420px){.brand-mark{flex-basis:35px;width:35px;height:35px}}
+@media(max-width:720px){.footer-brand-copy{display:none}}
 
 .hero-logo-lockup{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:12px}
 .hero-logo-mark{display:block;width:136px;height:136px;filter:drop-shadow(0 16px 28px rgba(0,0,0,.32))}

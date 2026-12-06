@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { SubmitEvent } from "react";
 import Image from "next/image";
 import Script from "next/script";
 import ProductDetails from "@/components/product-details";
@@ -373,7 +373,7 @@ function CheckoutModal({ entries, settings, onClose, onSubmit }: CheckoutProps) 
     return () => { if (timer) clearInterval(timer); if (widgetId.current && window.turnstile) window.turnstile.remove(widgetId.current); widgetId.current = null; };
   }, [siteKey, widgetVersion]);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault(); setError("");
     if (!token) { setError("Completá la verificación anti-spam para continuar."); return; }
     setBusy(true);
