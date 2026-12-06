@@ -208,12 +208,12 @@ export default function Storefront({ products }: { products: StoreProduct[] }) {
 
       <section className="hero">
         <div className="hero-copy">
-          <span className="eyebrow"><i /> Neuquén capital</span>
+          {/* <span className="eyebrow"><i /> Neuquén capital</span> */}
           <h1>NUTREMAX</h1>
           <h2 className="hero-tagline">POTENCIÁ TU ESFUERZO</h2>
           
-          <p>Productos Nutremax, atención cercana y precios razonables.</p>
-          <a className="hero-link" href="#catalogo">Explorar catálogo <span>↓</span></a>
+          <p>Productos Nutremax, atención personalizada y precios razonables.</p>
+          {/* <a className="hero-link" href="#catalogo">Explorar catálogo <span>↓</span></a> */}
         </div>
         <div className="hero-art" aria-hidden="true">
           <div className="hero-glow" />
