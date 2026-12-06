@@ -26,6 +26,8 @@ PostgreSQL es un servicio propio del Compose. Su puerto solo se publica en `127.
 
 El workflow `.github/workflows/publish-images.yml` construye las imágenes de producción y las publica en GHCR al hacer push a `main`, al crear un tag `v*.*.*` o al ejecutar el workflow manualmente. Publica `ghcr.io/<propietario>/nutremax-storefront` y `ghcr.io/<propietario>/nutremax-cms`, con tags `latest` y `sha-<commit>`. El workflow usa `GITHUB_TOKEN`; no necesita un token personal en GitHub Actions.
 
+Después de publicar ambas imágenes, el workflow se conecta por SSH al VPS y actualiza los contenedores. Configurar estos secrets del repositorio en GitHub Actions: `VPS_HOST` (host o IP), `VPS_USER`, `VPS_SSH_KEY` (clave privada) y `VPS_APP_PATH` (directorio que contiene `docker-compose.production.yml` y `.env.production`). `VPS_PORT` es opcional y usa el puerto 22 por defecto. El usuario remoto debe poder ejecutar Docker y tener acceso de lectura a GHCR; si los paquetes son privados, iniciar sesión previamente en GHCR desde ese usuario en el VPS.
+
 Antes del primer build, definir la variable de Actions `NEXT_PUBLIC_TURNSTILE_SITE_KEY` con la clave pública del widget de producción. Es una variable pública que Next.js incorpora durante el build. La clave secreta de Turnstile se configura solo en el VPS.
 
 En el VPS, crear `.env.production` a partir de `.env.production.example`, completar los secretos, y poner el propietario de GitHub en minúsculas en `GHCR_OWNER`. El usuario de Docker debe tener acceso de lectura a los paquetes GHCR privados. El proxy inverso de Nginx debe enviar `nutrestorenqn.diarmodev.com` a `http://127.0.0.1:5005` y `nutrestoreconfig.diarmodev.com` a `http://127.0.0.1:5006`; el proxy gestiona HTTPS y los certificados. Los puertos de la base de datos no se publican.
@@ -35,7 +37,7 @@ docker compose --env-file .env.production -f docker-compose.production.yml pull
 docker compose --env-file .env.production -f docker-compose.production.yml up -d
 ```
 
-En despliegues posteriores, repetir `pull` y `up -d`. Para fijar una versión concreta, usar `IMAGE_TAG=sha-<commit>` en `.env.production` en lugar de `latest`. PostgreSQL, los archivos subidos a Strapi y los logs de auditoría del storefront se guardan en volúmenes Docker.
+En despliegues posteriores, el workflow repite `pull` y `up -d --remove-orphans` automáticamente y elimina las imágenes dangling con `docker image prune -f`. Para fijar una versión concreta, usar `IMAGE_TAG=sha-<commit>` en `.env.production` en lugar de `latest`. PostgreSQL, los archivos subidos a Strapi y los logs de auditoría del storefront se guardan en volúmenes Docker.
 
 ## Pedidos, transferencias y avisos por correo
 

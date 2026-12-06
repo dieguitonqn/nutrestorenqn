@@ -290,7 +290,7 @@ export default function Storefront({ products }: { products: StoreProduct[] }) {
               <small>Suplementación deportiva en Neuquén</small>
             </span>
           </div>
-            <small>© {new Date().getFullYear()} Nutre Store NQN</small>
+            <small className="footer-copyright">© {new Date().getFullYear()} Nutre Store NQN</small>
           <div className="footer-meta">
             <a className="footer-credit" href="https://diarmodev.com" target="_blank" rel="noreferrer">
               <span>Desarrollado por</span>
